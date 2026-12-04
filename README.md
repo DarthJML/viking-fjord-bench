@@ -29,6 +29,7 @@ The exact prompt is in [PROMPT.txt](PROMPT.txt).
 | 2026-12-02 | Xiaomi MiMo-V2.6-Flash-MOPD | [scenes/mimo-v2.6-flash-mopd.html](scenes/mimo-v2.6-flash-mopd.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/mimo-v2.6-flash-mopd.html) |
 | 2026-12-02 | Z.ai GLM 5.4 | [scenes/glm-5.4.html](scenes/glm-5.4.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/glm-5.4.html) |
 | 2026-12-02 | Amazon Ergo 1.0 | [scenes/amazon-ergo-1.0.html](scenes/amazon-ergo-1.0.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/amazon-ergo-1.0.html) |
+| 2026-12-03 | Qwen4-35B-A3B (Local RTX 5070) | [scenes/qwen4-35b-a3b.html](scenes/qwen4-35b-a3b.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/qwen4-35b-a3b.html) |
 
 ## Honest notes
 - Not a strict one-shot benchmark: some earlier entries had runtime repairs, and retests used corrected model IDs.
@@ -48,6 +49,7 @@ The exact prompt is in [PROMPT.txt](PROMPT.txt).
 - Xiaomi MiMo-V2.6-Flash-MOPD (2026-12-02, Nous Portal, zero fallback) hit the 50-turn cap during its own self-verification after 18.8 minutes; the 37.5 KB stylized 2D file is untouched as written and verified headless with 0 console errors.
 - Z.ai GLM 5.4 (2026-12-02, release day on Nous Portal, zero fallback) hit the 50-turn cap after 10.5 minutes right before fixing a 1-line `SUN` initialization-order bug; the same session was resumed once to let GLM 5.4 fix that bug itself (65 model calls total, 30.9 KB WebGL scene, 0 console errors; ship renders cleanly, fjord walls do not appear leaving pine trees floating in mid-air).
 - Amazon Ergo 1.0 (`amazon/ergo-1.0`, 2026-12-02, Nous Portal, zero fallback) failed Run 1 with no file due to upstream Reka capacity stalls; Run 2 hit the 40-turn cap after 31.9 minutes (41 model calls) during final polish and produced an untouched 26.8 KB WebGL 2.0 3D scene verified headless with 0 console errors.
+- Qwen4-35B-A3B (`unsloth/Qwen4-35B-A3B-GGUF` `UD-IQ4_XS` + `mmproj-BF16`, 2026-12-03, **100% local** on RTX 5070 12 GB + i9-14900F via `llama.cpp b12972`, zero cloud fallback): single autonomous run, 31 tool calls across 30.7 minutes, including 3 native self-inspections using its own local vision encoder (median 36.9 tok/s during the run; tuned to 59.2 tok/s warm afterwards). Produced an untouched 25.3 KB stylized Canvas 2D scene verified headless with 0 console errors.
 
 Made by [@DarthJML](https://x.com/DarthJML) with [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 

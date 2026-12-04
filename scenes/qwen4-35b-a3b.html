@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dragon under sail</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0a0f16}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+"use strict";
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+function resize(){
+  W = window.innerWidth; H = window.innerHeight;
+  // cap backing store (~2.6 MP) so high-DPI portrait stays smooth without a GPU
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = Math.min(dpr, Math.max(1, Math.sqrt(2.6e6 / (W * H))));
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const T0 = performance.now();
+const frac = x => x - Math.floor(x);
+const hash = n => frac(Math.sin(n * 127.1 + 311.7) * 43758.5453);
+const lerp = (a,b,t) => a + (b-a)*t;
+const clamp = (x,a,b) => x<a?a:(x>b?b:x);
+
+// ---------- palette (misty dawn) ----------
+const SKY_TOP   = '#1d2740';
+const SKY_MID   = '#5d5a78';
+const SKY_LOW   = '#b98a86';
+const SKY_HORIZ = '#f0b184';
+const HAZE      = '#e7c3a5';
+const SUN_CORE  = '#fff3d8';
+const SUN_GLOW  = '255,196,130';
+const WATER_TOP = '#54606e';
+const WATER_BOT = '#0b131c';
+const PEAK_FAR  = '#93a2ba';
+const PEAK_SNOW = '#f6ece2';
+const WALL_MID  = '#39415a';
+const WALL_DARK = '#232a3e';
+const ROCK_NEAR = '#141a26';
+
+// ---------- layout helpers ----------
+function metrics(){
+  const horizonY = H * 0.40;
+  const waterY   = H * 0.665;
+  const shipL    = Math.min(W * 0.42, H * 0.54);
+  const shipX    = W * 0.42;
+  const sunX     = W * 0.68;
+  const sunY     = horizonY - H * 0.030;
+  return {horizonY, waterY, shipL, shipX, sunX, sunY};
+}
+
+// ---------- sky ----------
+let stars = null;
+function drawSky(m, t){
+  const g = ctx.createLinearGradient(0, -30, 0, m.horizonY + H*0.06);
+  g.addColorStop(0.00, SKY_TOP);
+  g.addColorStop(0.45, SKY_MID);
+  g.addColorStop(0.78, SKY_LOW);
+  g.addColorStop(1.00, SKY_HORIZ);
+  ctx.fillStyle = g;
+  ctx.fillRect(-40, -40, W+80, m.horizonY + 42);
+
+  if(!stars){
+    stars = [];
+    for(let i=0;i<26;i++) stars.push({x:hash(i*3.1), y:hash(i*7.7)*0.42, s:0.6+hash(i*11.3)*1.1, p:hash(i*5.9)*6.28});
+  }
+  for(const s of stars){
+    const a = 0.35 * (1 - s.y/0.45) * (0.6 + 0.4*Math.sin(t*1.3 + s.p));
+    if(a <= 0.02) continue;
+    ctx.fillStyle = 'rgba(235,240,255,' + a.toFixed(3) + ')';
+    ctx.fillRect(s.x*W, s.y*H - 20, s.s, s.s);
+  }
+
+  // sun glow + disc (peaks will occlude it)
+  const gr = ctx.createRadialGradient(m.sunX, m.sunY, 0, m.sunX, m.sunY, H*0.42);
+  gr.addColorStop(0, 'rgba(' + SUN_GLOW + ',0.55)');
+  gr.addColorStop(0.35, 'rgba(' + SUN_GLOW + ',0.18)');
+  gr.addColorStop(1, 'rgba(' + SUN_GLOW + ',0)');
+  ctx.fillStyle = gr;
+  ctx.fillRect(m.sunX - H*0.45, m.sunY - H*0.45, H*0.9, H*0.9);
+}
+
+function drawSunDisc(m){
+  const g2 = ctx.createRadialGradient(m.sunX, m.sunY, 0, m.sunX, m.sunY, H*0.17);
+  g2.addColorStop(0, 'rgba(255,214,160,0.55)');
+  g2.addColorStop(1, 'rgba(255,214,160,0)');
+  ctx.fillStyle = g2;
+  ctx.beginPath(); ctx.arc(m.sunX, m.sunY, H*0.17, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = 'rgba(255,240,208,0.95)';
+  ctx.beginPath();
+  ctx.arc(m.sunX, m.sunY, H*0.026, 0, 6.2832);
+  ctx.fill();
+}
+
+// ---------- ridge layers ----------
+// continuous-in-world-x silhouettes -> scrolling with no seams or resets
+function ridgeHeight(wx, cfg){
+  const s = cfg.seed;
+  let n;
+  if(cfg.steed > 0.5){
+    // steep fjord wall: sharp abs-sine ridges
+    const a = Math.abs(Math.sin(wx*cfg.f1 + s));
+    const b = Math.abs(Math.sin(wx*cfg.f2 + s*2.3 + 1.7));
+    n = 0.30 + 0.70*Math.pow(a, 0.65) * (0.55 + 0.45*b);
+  } else {
+    // rounded far peaks
+    const a = 0.5 + 0.5*Math.sin(wx*cfg.f1 + s);
+    const b = 0.5 + 0.5*Math.sin(wx*cfg.f2*1.9 + s*1.4 + 2.2);
+    n = Math.pow(0.25 + 0.75*(0.6*a + 0.4*b), 1.5);
+  }
+  const mod = 0.45 + 0.55*(0.5 + 0.5*Math.sin(wx*(cfg.f0 || 0.0021) + s*0.7));
+  return cfg.base + cfg.amp * n * mod;
+}
+
+function drawRidge(m, t, cfg, hazeCol, hazeA){
+  const step = cfg.step;
+  const pts = [];
+  for(let sx = -40; sx <= W + 40; sx += step){
+    const wx = sx + t * cfg.speed;
+    pts.push([sx, m.horizonY - ridgeHeight(wx, cfg)]);
+  }
+  if(cfg.dip){
+    for(const p of pts){
+      const d = Math.exp(-Math.pow((p[0]-cfg.dip.x)/cfg.dip.w, 2)) * cfg.dip.amt;
+      if(d > 0.004) p[1] = lerp(p[1], m.horizonY - cfg.base*0.35, d);
+    }
+  }
+  ctx.beginPath();
+  ctx.moveTo(-40, m.horizonY + 3);
+  for(const p of pts) ctx.lineTo(p[0], p[1]);
+  ctx.lineTo(W + 40, m.horizonY + 3);
+  ctx.closePath();
+  ctx.fillStyle = cfg.color;
+  ctx.fill();
+
+  // low-poly facets
+  ctx.save();
+  ctx.clip();
+  for(let i = 0; i < pts.length - 1; i++){
+    const a = pts[i], b = pts[i+1];
+    const hh = hash(i*13.7 + cfg.seed*31);
+    ctx.fillStyle = hh > 0.5
+      ? 'rgba(255,225,190,' + (0.05 + hh*0.05).toFixed(3) + ')'
+      : 'rgba(8,12,24,' + (0.06 + hh*0.06).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.lineTo(a[0], m.horizonY + 3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // snow caps on far peaks
+  if(cfg.snow){
+    ctx.fillStyle = cfg.snowColor;
+    const snowLine = m.horizonY - cfg.base - cfg.amp*0.42;
+    for(let i = 1; i < pts.length - 1; i++){
+      const p = pts[i];
+      if(p[1] < snowLine){
+        const d = clamp((snowLine - p[1]) / (cfg.amp*0.4), 0, 1);
+        const capH = (14 + 40*d) * (H/900);
+        const a = pts[i-1], b = pts[i+1];
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(lerp(p[0], a[0], 0.45), lerp(p[1], a[1], 0.45) + capH*0.4);
+        ctx.lineTo(p[0], p[1] + capH);
+        ctx.lineTo(lerp(p[0], b[0], 0.45), lerp(p[1], b[1], 0.45) + capH*0.4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // atmospheric haze wash over this layer
+  const hg = ctx.createLinearGradient(0, m.horizonY - cfg.base - cfg.amp, 0, m.horizonY + 4);
+  hg.addColorStop(0, 'rgba(' + hazeCol + ',0)');
+  hg.addColorStop(1, 'rgba(' + hazeCol + ',' + hazeA + ')');
+  ctx.fillStyle = hg;
+  ctx.fillRect(-40, m.horizonY - cfg.base - cfg.amp - 4, W + 80, cfg.base + cfg.amp + 4);
+}
+
+// drifting mist wisps
+const wisps = [];
+for(let i=0;i<5;i++) wisps.push({x:hash(i*17.3), y:0.30+hash(i*29.1)*0.22, w:0.24+hash(i*7.7)*0.3, h:0.035+hash(i*3.3)*0.03, sp:0.004+hash(i*11.9)*0.008, a:0.05+hash(i*23.7)*0.06});
+function drawWisps(m, t){
+  for(const wsp of wisps){
+    const px = frac(wsp.x - t*wsp.sp) * (W + 600) - 300;
+    const py = wsp.y * H;
+    const rw = wsp.w * W, rh = wsp.h * H;
+    const g = ctx.createRadialGradient(px, py, 0, px, py, rw);
+    g.addColorStop(0, 'rgba(238,214,196,' + wsp.a + ')');
+    g.addColorStop(1, 'rgba(238,214,196,0)');
+    ctx.save();
+    ctx.translate(px, py); ctx.scale(1, rh/rw); ctx.translate(-px, -py);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(px, py, rw, 0, 6.2832); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ---------- water ----------
+function drawWater(m, t){
+  const g = ctx.createLinearGradient(0, m.horizonY, 0, H + 30);
+  g.addColorStop(0, WATER_TOP);
+  g.addColorStop(0.25, '#2c3a4a');
+  g.addColorStop(1, WATER_BOT);
+  ctx.fillStyle = g;
+  ctx.fillRect(-40, m.horizonY, W + 80, H - m.horizonY + 60);
+
+  // warm sun glitter column on the water
+  const sc = ctx.createLinearGradient(0, m.horizonY, 0, H + 20);
+  sc.addColorStop(0, 'rgba(255,190,130,0.07)');
+  sc.addColorStop(1, 'rgba(255,190,130,0)');
+  ctx.fillStyle = sc;
+  ctx.beginPath();
+  ctx.moveTo(m.sunX - W*0.045, m.horizonY);
+  ctx.lineTo(m.sunX + W*0.045, m.horizonY);
+  ctx.lineTo(m.sunX + W*0.105, H + 20);
+  ctx.lineTo(m.sunX - W*0.105, H + 20);
+  ctx.closePath();
+  ctx.fill();
+
+  // sun glitter column
+  const glitW = W * 0.075;
+  for(let i=0;i<26;i++){
+    const d = hash(i*3.7);
+    const y = m.horizonY + Math.pow(d, 1.8) * (m.waterY - m.horizonY) * 1.15 + 4;
+    if(y > H) continue;
+    const spread = glitW * (0.4 + (y - m.horizonY)/(H - m.horizonY) * 1.6);
+    const x = m.sunX + (hash(i*9.1) - 0.5) * 2 * spread;
+    const flick = 0.5 + 0.5*Math.sin(t*3.1 + i*2.4);
+    const a = 0.10 + 0.22*flick*(1 - d*0.6);
+    const len = (6 + 26*d) * (W/1280) * (0.6 + 0.4*flick);
+    ctx.fillStyle = 'rgba(255,214,160,' + a.toFixed(3) + ')';
+    ctx.fillRect(x - len/2, y, len, Math.max(1, 1 + d*2.4));
+  }
+
+  // moving surface streaks (perspective rows, scroll left)
+  const rows = 15;
+  for(let i=0;i<rows;i++){
+    const d = (i+1)/rows;
+    const y = m.horizonY + Math.pow(d, 1.55) * (H - m.horizonY + 20);
+    if(y < m.horizonY + 2) continue;
+    const speed = 10 + d*d*260;
+    const hgt = Math.max(1, d*3.0);
+    const nd = Math.round(14 + d*26);
+    const span = W + 240;
+    for(let j=0;j<nd;j++){
+      const id = i*97.3 + j*13.7;
+      const x0 = hash(id) * span;
+      const len = (10 + hash(id+1)*70) * (0.4 + d);
+      let x = x0 - t*speed;
+      x = ((x % span) + span) % span - 120;
+      const flick = 0.55 + 0.45*Math.sin(t*(1.4 + d*2) + hash(id+2)*6.28);
+      const warm = Math.abs(x - m.sunX) < W*0.09;
+      const a = (0.06 + 0.16*hash(id+3)) * flick * (0.35 + d*0.8);
+      ctx.fillStyle = warm
+        ? 'rgba(255,205,150,' + a.toFixed(3) + ')'
+        : 'rgba(190,210,225,' + (a*0.8).toFixed(3) + ')';
+      ctx.fillRect(x, y, len, hgt);
+    }
+    // dark trough line for depth
+    ctx.fillStyle = 'rgba(6,10,16,' + (0.05 + d*0.10).toFixed(3) + ')';
+    ctx.fillRect(-40, y + hgt, W + 80, Math.max(1, hgt*0.8));
+  }
+}
+
+// near foreground rocks skimming past (foreground depth)
+function drawNearRocks(m, t){
+  const speed = 150;
+  const span = W + 700;
+  for(let i=0;i<6;i++){
+    const wx = i*span/6 + 137;
+    const gate = hash(Math.floor((wx)/ (span/3)) * 7.3);
+    if(gate < 0.45) continue;
+    let x = wx - t*speed;
+    x = ((x % span) + span) % span - 350;
+    if(x < -260 || x > W + 260) continue;
+    const rh = (0.05 + 0.07*hash(i*3.3)) * H * (0.7 + gate*0.6);
+    const rw = rh * (1.6 + hash(i*5.1));
+    const yb = H + 6;
+    ctx.fillStyle = ROCK_NEAR;
+    ctx.beginPath();
+    ctx.moveTo(x - rw/2, yb);
+    ctx.lineTo(x - rw*0.18, yb - rh*0.75);
+    ctx.lineTo(x + rw*0.05, yb - rh);
+    ctx.lineTo(x + rw*0.24, yb - rh*0.55);
+    ctx.lineTo(x + rw/2, yb);
+    ctx.closePath();
+    ctx.fill();
+    // warm rim on sun side
+    ctx.strokeStyle = 'rgba(255,180,120,0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + rw*0.05, yb - rh);
+    ctx.lineTo(x + rw*0.24, yb - rh*0.55);
+    ctx.stroke();
+  }
+}
+
+// ---------- the ship ----------
+const SHIELD_A = '#a83a2c', SHIELD_B = '#e8d9b8', SHIELD_C = '#31465c';
+const SAIL_A = '#b23a2e', SAIL_B = '#eee1c6';
+
+function gunwaleY(x){ // sheer curve, local units (fraction of L), x in [-0.5,0.5]
+  // slight sag amidships, rise at both ends
+  return -0.112 - 0.045*x*x*4*0.55 + 0.012*Math.cos(x*6.0);
+}
+
+function drawShip(m, t){
+  const L = m.shipL;
+  const bob = (Math.sin(t*1.05)*0.006 + Math.sin(t*0.63+1.3)*0.004) * H;
+  const sway = Math.sin(t*0.5)*L*0.008;
+  const roll = Math.sin(t*0.8+0.5)*0.020 + Math.sin(t*1.31)*0.007;
+  const cx = m.shipX + sway;
+  const cy = m.waterY + bob;
+
+  // reflection
+  ctx.save();
+  ctx.globalAlpha = 0.30;
+  ctx.fillStyle = '#0a121b';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + L*0.075, L*0.46, L*0.045, 0, 0, 6.2832);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(roll);
+  const u = v => v * L; // unit helper
+
+  // --- far-side oars (behind hull) ---
+  const rowPhase = t * (2*Math.PI / 2.3);
+  const oarSwing = Math.sin(rowPhase);
+  for(let i=0;i<6;i++){
+    const ox = u(-0.36 + i*0.145);
+    const oy = u(gunwaleY(ox/L)) - u(0.020);
+    drawOar(ox, oy, -oarSwing*0.62, L, true);
+  }
+
+  // --- mast + sail (behind hull top edge) ---
+  const mastTopX = u(0.0), mastTopY = u(-0.615);
+  const sway2 = Math.sin(t*0.6)*0.012*L;
+  const sway3 = Math.sin(t*0.6+0.8)*0.012*L;
+  const E1 = {x: mastTopX - u(0.300), y: mastTopY + u(0.050) + sway2};
+  const E2 = {x: mastTopX + u(0.315), y: mastTopY - u(0.035) + sway3};
+  drawSail(E1, E2, L, t);
+  // mast
+  ctx.strokeStyle = '#5c4230';
+  ctx.lineWidth = Math.max(2, u(0.016));
+  ctx.beginPath();
+  ctx.moveTo(mastTopX, u(-0.10));
+  ctx.lineTo(mastTopX, mastTopY - u(0.02));
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,205,150,0.35)';
+  ctx.lineWidth = Math.max(1, u(0.005));
+  ctx.beginPath();
+  ctx.moveTo(mastTopX - u(0.005), u(-0.12));
+  ctx.lineTo(mastTopX - u(0.005), mastTopY);
+  ctx.stroke();
+  // yard
+  ctx.strokeStyle = '#4a3526';
+  ctx.lineWidth = Math.max(2, u(0.012));
+  ctx.beginPath(); ctx.moveTo(E1.x - u(0.02), E1.y); ctx.lineTo(E2.x + u(0.02), E2.y); ctx.stroke();
+
+  // --- hull ---
+  const topPts = [];
+  for(let x=-0.485; x<=0.455; x+=0.047) topPts.push([u(x), u(gunwaleY(x))]);
+  ctx.beginPath();
+  ctx.moveTo(topPts[0][0], topPts[0][1]);
+  for(const p of topPts) ctx.lineTo(p[0], p[1]);
+  ctx.lineTo(u(0.50), u(-0.17));                       // prow stem head
+  ctx.bezierCurveTo(u(0.47), u(0.005), u(0.30), u(0.058), u(0.05), u(0.064)); // forefoot
+  ctx.bezierCurveTo(u(-0.20), u(0.068), u(-0.38), u(0.05), u(-0.465), u(-0.01));
+  ctx.closePath();
+  const hg = ctx.createLinearGradient(0, u(-0.16), 0, u(0.07));
+  hg.addColorStop(0, '#6b4a33');
+  hg.addColorStop(0.55, '#4c3323');
+  hg.addColorStop(1, '#332116');
+  ctx.fillStyle = hg;
+  ctx.fill();
+
+  // strakes
+  ctx.strokeStyle = 'rgba(20,12,8,0.35)';
+  ctx.lineWidth = Math.max(1, u(0.006));
+  for(const sy of [-0.045, -0.085]){
+    ctx.beginPath();
+    ctx.moveTo(u(-0.46), u(sy*0.85));
+    ctx.quadraticCurveTo(0, u(sy*1.25), u(0.47), u(sy*0.8));
+    ctx.stroke();
+  }
+  // gunwale rail
+  ctx.strokeStyle = '#7d583a';
+  ctx.lineWidth = Math.max(2, u(0.016));
+  ctx.beginPath();
+  ctx.moveTo(topPts[0][0], topPts[0][1]);
+  for(const p of topPts) ctx.lineTo(p[0], p[1]);
+  ctx.lineTo(u(0.50), u(-0.17));
+  ctx.stroke();
+
+  // --- prow: curled dragon head ---
+  ctx.fillStyle = '#5a3d2a';
+  ctx.beginPath();
+  ctx.moveTo(u(0.425), u(-0.14));
+  ctx.bezierCurveTo(u(0.505), u(-0.20), u(0.535), u(-0.315), u(0.590), u(-0.365)); // neck up-forward
+  ctx.bezierCurveTo(u(0.620), u(-0.390), u(0.640), u(-0.365), u(0.615), u(-0.340)); // curl tip
+  ctx.bezierCurveTo(u(0.575), u(-0.305), u(0.555), u(-0.25), u(0.525), u(-0.185));
+  ctx.bezierCurveTo(u(0.50), u(-0.135), u(0.465), u(-0.125), u(0.425), u(-0.14));
+  ctx.closePath();
+  ctx.fill();
+  // head wedge (snout pointing forward-down)
+  ctx.beginPath();
+  ctx.moveTo(u(0.590), u(-0.365));
+  ctx.lineTo(u(0.672), u(-0.352));
+  ctx.lineTo(u(0.636), u(-0.318));
+  ctx.lineTo(u(0.664), u(-0.298));
+  ctx.lineTo(u(0.598), u(-0.296));
+  ctx.closePath();
+  ctx.fillStyle = '#6b4a33';
+  ctx.fill();
+  // eye
+  ctx.fillStyle = '#1a100a';
+  ctx.beginPath(); ctx.arc(u(0.606), u(-0.338), Math.max(1.2, u(0.008)), 0, 6.2832); ctx.fill();
+  // small horn fin
+  ctx.strokeStyle = '#7d583a';
+  ctx.lineWidth = Math.max(1.5, u(0.008));
+  ctx.beginPath();
+  ctx.moveTo(u(0.580), u(-0.372));
+  ctx.quadraticCurveTo(u(0.556), u(-0.425), u(0.578), u(-0.442));
+  ctx.stroke();
+
+  // --- stern curl ---
+  ctx.fillStyle = '#54392a';
+  ctx.beginPath();
+  ctx.moveTo(u(-0.45), u(-0.125));
+  ctx.bezierCurveTo(u(-0.55), u(-0.16), u(-0.59), u(-0.26), u(-0.56), u(-0.325));
+  ctx.bezierCurveTo(u(-0.545), u(-0.355), u(-0.50), u(-0.34), u(-0.515), u(-0.30));
+  ctx.bezierCurveTo(u(-0.53), u(-0.25), u(-0.50), u(-0.175), u(-0.45), u(-0.145));
+  ctx.closePath();
+  ctx.fill();
+
+  // --- shields ---
+  const nSh = 9;
+  for(let i=0;i<nSh;i++){
+    const sx = -0.40 + i * (0.78/(nSh-1));
+    const sy = gunwaleY(sx) + 0.040;
+    const r = 0.0415;
+    const col = (i%3===0) ? SHIELD_A : (i%3===1) ? SHIELD_B : SHIELD_C;
+    ctx.beginPath(); ctx.arc(u(sx), u(sy), u(r), 0, 6.2832);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.lineWidth = Math.max(1, u(0.006));
+    ctx.strokeStyle = 'rgba(25,15,10,0.55)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(u(sx), u(sy), u(r*0.28), 0, 6.2832);
+    ctx.fillStyle = 'rgba(240,230,210,0.5)'; ctx.fill();
+  }
+
+  // --- near-side oars (in front of hull) ---
+  for(let i=0;i<6;i++){
+    const ox = u(-0.36 + i*0.145);
+    const oy = u(gunwaleY(ox/L)) + u(0.012);
+    const splash = drawOar(ox, oy, oarSwing*0.62, L, false);
+    if(splash){
+      // ripple where blade enters water
+      ctx.strokeStyle = 'rgba(220,235,245,0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(splash.x, u(0.045), splash.r, splash.r*0.26, 0, 0, 6.2832);
+      ctx.stroke();
+    }
+  }
+
+  // --- stays & pennant ---
+  ctx.strokeStyle = 'rgba(28,18,12,0.55)';
+  ctx.lineWidth = Math.max(1, u(0.005));
+  ctx.beginPath();
+  ctx.moveTo(mastTopX, mastTopY);
+  ctx.lineTo(u(0.575), u(-0.32));
+  ctx.moveTo(mastTopX, mastTopY);
+  ctx.lineTo(u(-0.52), u(-0.26));
+  ctx.stroke();
+
+  // pennant
+  const wv = Math.sin(t*5.2);
+  ctx.fillStyle = SAIL_A;
+  ctx.beginPath();
+  ctx.moveTo(mastTopX, mastTopY - u(0.02));
+  ctx.quadraticCurveTo(mastTopX - u(0.05), mastTopY - u(0.045) + wv*u(0.012), mastTopX - u(0.105), mastTopY - u(0.028) + wv*u(0.02));
+  ctx.lineTo(mastTopX - u(0.095), mastTopY - u(0.008) + wv*u(0.015));
+  ctx.quadraticCurveTo(mastTopX - u(0.05), mastTopY - u(0.015) + wv*u(0.008), mastTopX, mastTopY + u(0.006));
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawOar(ox, oy, ang, L, far){
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.rotate(ang);
+  const len = L * (far ? 0.24 : 0.27);
+  const wShaft = Math.max(1.5, L*0.009);
+  ctx.strokeStyle = far ? '#2c1e14' : '#5f452f';
+  ctx.lineWidth = wShaft;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, len);
+  ctx.stroke();
+  // blade
+  ctx.fillStyle = far ? '#3a281a' : '#77543a';
+  ctx.beginPath();
+  ctx.moveTo(-wShaft*1.6, len*0.82);
+  ctx.lineTo(0, len*0.78);
+  ctx.lineTo(wShaft*1.6, len*0.82);
+  ctx.lineTo(wShaft*1.1, len*1.04);
+  ctx.quadraticCurveTo(0, len*1.10, -wShaft*1.1, len*1.04);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // splash test for near oars: blade tip below waterline while driving
+  if(!far){
+    const tipY = oy + Math.cos(ang)*len*1.02;
+    const tipX = ox + Math.sin(ang)*len*1.02;
+    if(tipY > L*0.02 && Math.cos(rowPhaseGlobal) > 0){
+      return {x: tipX, r: L*0.026*(0.6+0.4*Math.sin(rowPhaseGlobal*3))};
+    }
+  }
+  return null;
+}
+let rowPhaseGlobal = 0;
+
+function drawSail(E1, E2, L, t){
+  const billow = 0.5 + 0.5*Math.sin(t*0.7) + 0.25*Math.sin(t*1.9+1);
+  const bulgeX = -L * (0.020 + 0.016*billow);      // sail leans/bulges toward stern
+  const sag = L * (0.028 + 0.020*billow);
+  const drop = {x: bulgeX*1.4 + L*0.015, y: L*0.435};
+  const B1 = {x: E1.x + drop.x, y: E1.y + drop.y};
+  const B2 = {x: E2.x + drop.x*0.7, y: E2.y + drop.y};
+
+  const bands = 6;
+  const US = 10;
+  for(let b=0;b<bands;b++){
+    const v0 = b/bands, v1 = (b+1)/bands;
+    ctx.beginPath();
+    for(let i=0;i<=US;i++){
+      const uu = i/US;
+      const px = lerp(E1.x, E2.x, uu), py = lerp(E1.y, E2.y, uu);
+      const bx = lerp(B1.x, B2.x, uu), by = lerp(B1.y, B2.y, uu) + Math.sin(Math.PI*uu)*sag;
+      const x = lerp(px, bx, v0), y = lerp(py, by, v0);
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    for(let i=US;i>=0;i--){
+      const uu = i/US;
+      const px = lerp(E1.x, E2.x, uu), py = lerp(E1.y, E2.y, uu);
+      const bx = lerp(B1.x, B2.x, uu), by = lerp(B1.y, B2.y, uu) + Math.sin(Math.PI*uu)*sag;
+      ctx.lineTo(lerp(px, bx, v1), lerp(py, by, v1));
+    }
+    ctx.closePath();
+    ctx.fillStyle = (b%2===0) ? SAIL_A : SAIL_B;
+    ctx.fill();
+  }
+  // shading across the sail (darker at trailing/left edge, lit at right)
+  const sg = ctx.createLinearGradient(E1.x, 0, E2.x, 0);
+  sg.addColorStop(0, 'rgba(20,10,20,0.30)');
+  sg.addColorStop(0.5, 'rgba(20,10,20,0.05)');
+  sg.addColorStop(1, 'rgba(255,190,130,0.16)');
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.moveTo(E1.x, E1.y); ctx.lineTo(E2.x, E2.y);
+  ctx.lineTo(B2.x, B2.y);
+  ctx.quadraticCurveTo((B1.x+B2.x)/2 + bulgeX*0.5, (B1.y+B2.y)/2 + sag*1.35, B1.x, B1.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(30,18,14,0.4)';
+  ctx.lineWidth = Math.max(1, L*0.004);
+  ctx.stroke();
+}
+
+// ---------- wake ----------
+function drawWake(m, t){
+  const L = m.shipL;
+  const cx = m.shipX, cy = m.waterY;
+  const sternX = cx - L*0.52;
+
+  // foam trail streaming aft (to the left)
+  const tg = ctx.createLinearGradient(sternX, 0, sternX - L*2.2, 0);
+  tg.addColorStop(0, 'rgba(228,238,242,0.34)');
+  tg.addColorStop(0.45, 'rgba(228,238,242,0.12)');
+  tg.addColorStop(1, 'rgba(228,238,242,0)');
+  ctx.fillStyle = tg;
+  ctx.beginPath();
+  ctx.moveTo(sternX + L*0.12, cy + L*0.002);
+  ctx.lineTo(sternX - L*2.2, cy - L*0.020);
+  ctx.lineTo(sternX - L*2.2, cy + L*0.045);
+  ctx.lineTo(sternX + L*0.12, cy + L*0.026);
+  ctx.closePath();
+  ctx.fill();
+  // wavy foam streaks drifting in the trail
+  for(let k=0;k<3;k++){
+    const ph = t*1.7 + k*2.1;
+    ctx.strokeStyle = 'rgba(230,240,244,' + (0.16 - k*0.04).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, L*0.006);
+    ctx.beginPath();
+    for(let i=0;i<=16;i++){
+      const p = i/16;
+      const x = sternX + L*0.05 - p*L*1.7;
+      const y = cy + L*0.012 + k*L*0.012 + Math.sin(p*9 - ph)*L*0.008*(0.3+p);
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+
+  // trailing ripple arcs drifting aft
+  for(let k=0;k<7;k++){
+    const p = frac(t*0.42 + k/7);
+    const x = sternX - p*L*2.1;
+    const a = (1-p)*(1-p)*0.42;
+    if(a < 0.015) continue;
+    const w = L*(0.10 + p*0.42);
+    const y = cy + L*0.012 + p*L*0.02;
+    ctx.strokeStyle = 'rgba(215,230,238,' + a.toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, L*0.006*(1-p*0.5));
+    ctx.beginPath();
+    ctx.moveTo(x - w, y);
+    ctx.quadraticCurveTo(x, y + L*0.022*(1-p*0.4), x + w, y);
+    ctx.stroke();
+    // second, offset arc
+    ctx.strokeStyle = 'rgba(215,230,238,' + (a*0.55).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.moveTo(x - w*0.6, y + L*0.030);
+    ctx.quadraticCurveTo(x, y + L*0.048, x + w*0.6, y + L*0.030);
+    ctx.stroke();
+  }
+
+  // bow foam at the waterline under the prow
+  const bx = cx + L*0.44;
+  for(let k=0;k<4;k++){
+    const fl = 0.5 + 0.5*Math.sin(t*6.3 + k*1.9);
+    ctx.fillStyle = 'rgba(230,240,245,' + (0.10 + 0.14*fl).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.ellipse(bx - k*L*0.05, cy + L*0.008 + Math.sin(t*4+k)*L*0.004, L*(0.05 - k*0.008), L*0.010, 0, 0, 6.2832);
+    ctx.fill();
+  }
+  // bow wave splash kicking up at the stem
+  const fl2 = 0.5 + 0.5*Math.sin(t*7.1);
+  ctx.fillStyle = 'rgba(235,244,248,' + (0.14 + 0.16*fl2).toFixed(3) + ')';
+  ctx.beginPath();
+  ctx.moveTo(bx + L*0.045, cy + L*0.014);
+  ctx.quadraticCurveTo(bx + L*0.085, cy - L*0.006 - L*0.014*fl2, bx + L*0.052, cy - L*0.024*fl2);
+  ctx.lineTo(bx + L*0.018, cy + L*0.012);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// ---------- grade / vignette ----------
+function drawGrade(m){
+  const v = ctx.createRadialGradient(W*0.5, H*0.46, Math.min(W,H)*0.32, W*0.5, H*0.5, Math.max(W,H)*0.75);
+  v.addColorStop(0, 'rgba(6,9,14,0)');
+  v.addColorStop(1, 'rgba(6,9,14,0.52)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+  // warm lift near horizon
+  const wg = ctx.createLinearGradient(0, m.horizonY - H*0.1, 0, m.horizonY + H*0.25);
+  wg.addColorStop(0, 'rgba(255,170,110,0)');
+  wg.addColorStop(0.5, 'rgba(255,170,110,0.05)');
+  wg.addColorStop(1, 'rgba(255,170,110,0)');
+  ctx.fillStyle = wg;
+  ctx.fillRect(0, m.horizonY - H*0.1, W, H*0.35);
+}
+
+// ---------- frame ----------
+const farPeaks = {speed: 5,  base: H*0.050, amp: H*0.165, f1: 0.0034, f2: 0.0092, f0: 0.0013, step: 30, color: PEAK_FAR, seed: 3.1, steed: 0, snow: true,  snowColor: PEAK_SNOW};
+const midWall  = {speed: 16, base: H*0.030, amp: H*0.300, f1: 0.0075, f2: 0.0210, f0: 0.0019, step: 22, color: WALL_MID, seed: 8.7, steed: 1, snow: false};
+const farWall2 = {speed: 9,  base: H*0.020, amp: H*0.185, f1: 0.0095, f2: 0.0280, f0: 0.0016, step: 26, color: WALL_DARK, seed: 5.3, steed: 1, snow: false};
+
+function frame(now){
+  const t = (now - T0) / 1000;
+  rowPhaseGlobal = t * (2*Math.PI / 2.3);
+  const m = metrics();
+
+  // recompute layer params that depend on H
+  farPeaks.base = H*0.050; farPeaks.amp = H*0.165;
+  midWall.base  = H*0.030; midWall.amp  = H*0.300;
+  farWall2.base = H*0.020; farWall2.amp = H*0.185;
+  midWall.dip  = {x: m.sunX, w: W*0.105, amt: 0.95};
+  farWall2.dip = {x: m.sunX, w: W*0.170, amt: 0.85};
+
+  ctx.clearRect(0, 0, W, H);
+
+  // gentle camera drift for the whole scene
+  ctx.save();
+  ctx.translate(Math.sin(t*0.31)*2.2, Math.sin(t*0.21+2)*2.8);
+
+  drawSky(m, t);
+  drawRidge(m, t, farPeaks, '231,195,165', 0.42);   // distant snowy peaks
+  drawRidge(m, t, farWall2, '210,175,155', 0.30);   // far dark wall
+  drawSunDisc(m);                                   // dawn sun through the gap
+  drawWisps(m, t);                                   // mist between ranges
+  drawRidge(m, t, midWall,  '226,190,165', 0.16);   // near steep fjord wall
+  drawWater(m, t);
+  drawNearRocks(m, t);
+  drawWake(m, t);
+  drawShip(m, t);
+
+  ctx.restore();
+  drawGrade(m);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
