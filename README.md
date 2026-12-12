@@ -59,6 +59,16 @@ Made by [@DarthJML](https://x.com/DarthJML) with [Hermes Agent](https://github.c
 
 Round 1: four models design the same printable Viking shield phone stand from one fixed OpenSCAD prompt. Renders, STL/.scad files and the rubric: [cad-bench/](https://darthjml.github.io/viking-fjord-bench/cad-bench/)
 
+## Dawnstead Three.js 3-Way Showdown (2026-12-12)
+
+Three frontier models built the same Cyber-Norse Hearth & Longship diorama from one shared Three.js r169 brief, zero external textures or models (pure procedural geometry + custom GLSL):
+
+| Date | Model | Size | Notes | Play live |
+|---|---|---|---|---|
+| 2026-12-12 | GPT-6.3 Astra | 30 KB | 7 custom GLSL shaders, planar water reflections, dedicated 9:16 spline | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/dawnstead-gpt-6.3-astra.html) |
+| 2026-12-12 | Claude Opus 5.5 | 99 KB | Giant's Causeway basalt hex stone, mossy copper robot, dynamic ropes, 1 follow-up blackout fix (54/54 clean) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/dawnstead-opus-5.5.html) |
+| 2026-12-12 | Gemini 4 Neon | 93 KB | High-contrast night cove, 4-octave Gerstner water, roaring hearth, pulsing rune anvil, faceted peaks | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/dawnstead-gemini-4-neon.html) |
+
 ## Videos
 
 Gemini 4 Neon bench videos: [videos/](https://darthjml.github.io/viking-fjord-bench/videos/)

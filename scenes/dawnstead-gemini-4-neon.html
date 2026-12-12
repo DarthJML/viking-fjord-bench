@@ -1,0 +1,2452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DAWNSTEAD — Cyber-Norse Hearth &amp; Fjord Cove</title>
+  <style>
+    :root {
+      --bg: #050911;
+      --panel: rgba(9, 15, 26, 0.62);
+      --border: rgba(164, 212, 224, 0.22);
+      --amber: #f5a64b;
+      --cyan: #67e8d8;
+      --text: #edf4f7;
+      --muted: rgba(215, 230, 238, 0.68);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* HUD Chrome */
+    .hud-title {
+      position: fixed;
+      top: 22px;
+      left: 26px;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .hud-title h1 {
+      font-size: clamp(18px, 2.2vw, 26px);
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      color: var(--text);
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75), 0 0 24px rgba(103, 232, 216, 0.18);
+    }
+    .hud-title .subtitle {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hud-title .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+      display: inline-block;
+    }
+
+    .hud-bar {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 36px rgba(0, 0, 0, 0.45);
+      max-width: calc(100vw - 24px);
+    }
+    .hud-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .hud-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .hud-btn.active {
+      color: #091019;
+      background: linear-gradient(135deg, #f6b562, #e88e35);
+      font-weight: 600;
+      box-shadow: 0 0 14px rgba(245, 166, 75, 0.35);
+    }
+    .hud-btn.active-cyan {
+      color: #061317;
+      background: linear-gradient(135deg, #7cf0e1, #49c5d8);
+      font-weight: 600;
+      box-shadow: 0 0 14px rgba(103, 232, 216, 0.32);
+    }
+    .hud-sep {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.16);
+      margin: 0 3px;
+    }
+
+    body.capture-mode .hud-title,
+    body.capture-mode .hud-bar {
+      display: none !important;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="hud-title" id="hud-title">
+    <h1>DAWNSTEAD</h1>
+    <div class="subtitle"><span class="dot"></span>Cyber-Norse Hearth &amp; Fjord Cove</div>
+  </div>
+
+  <div class="hud-bar" id="hud-bar">
+    <button class="hud-btn" data-cam="0">1 Overview</button>
+    <button class="hud-btn" data-cam="1">2 Hearth Shrine</button>
+    <button class="hud-btn" data-cam="2">3 Longship</button>
+    <button class="hud-btn" data-cam="3">4 Aurora Rise</button>
+    <span class="hud-sep"></span>
+    <button class="hud-btn" id="btn-lighting">Lighting: Twilight</button>
+    <button class="hud-btn active-cyan" id="btn-orbit">Orbit: On</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    // =========================================================================
+    // 0. MODE & DETERMINISTIC PRNG
+    // =========================================================================
+    const params = new URLSearchParams(window.location.search);
+    const IS_CAPTURE = params.get('capture') === '1';
+    if (IS_CAPTURE) {
+      document.body.classList.add('capture-mode');
+    }
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rng = mulberry32(40919);
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    // =========================================================================
+    // 1. RENDERER, SCENE, CAMERA & POST-PROCESSING
+    // =========================================================================
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: IS_CAPTURE
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0a1322, 0.0115);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.15, 260);
+    camera.position.set(-7.5, 3.2, 15.0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = !IS_CAPTURE;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 36.0;
+    controls.target.set(0.0, 2.2, 1.0);
+    if (IS_CAPTURE) {
+      controls.enabled = false;
+    }
+
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.40,  // strength (restrained so snow & stone never blow out)
+      0.52,  // radius
+      0.82   // threshold
+    );
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    // =========================================================================
+    // 2. PROCEDURAL CANVAS TEXTURES (ZERO EXTERNAL ASSETS)
+    // =========================================================================
+    function createBasaltTexture() {
+      const size = 512;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#1f252e';
+      ctx.fillRect(0, 0, size, size);
+
+      const r = mulberry32(101);
+      // Mineral blotches
+      for (let i = 0; i < 1600; i++) {
+        const x = r() * size;
+        const y = r() * size;
+        const rad = 2 + r() * 18;
+        const v = 24 + Math.floor(r() * 34);
+        ctx.fillStyle = `rgba(${v}, ${v + 4}, ${v + 10}, ${0.08 + r() * 0.14})`;
+        ctx.beginPath();
+        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle frost & lichen speckles
+      for (let i = 0; i < 450; i++) {
+        const x = r() * size;
+        const y = r() * size;
+        ctx.fillStyle = `rgba(175, 198, 214, ${0.04 + r() * 0.08})`;
+        ctx.fillRect(x, y, 1 + r() * 3, 1 + r() * 3);
+      }
+      // Cracks
+      ctx.strokeStyle = 'rgba(8, 10, 14, 0.55)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 42; i++) {
+        let x = r() * size;
+        let y = r() * size;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let s = 0; s < 5; s++) {
+          x += (r() - 0.5) * 44;
+          y += (r() - 0.5) * 44;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createWoodTexture(baseHex = '#3a2a1e', darkHex = '#1d140e', grainCount = 220) {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, w, h);
+
+      const r = mulberry32(202);
+      for (let i = 0; i < grainCount; i++) {
+        const y = r() * h;
+        const thick = 0.8 + r() * 3.5;
+        ctx.strokeStyle = i % 3 === 0 ? darkHex : 'rgba(95, 72, 52, 0.25)';
+        ctx.lineWidth = thick;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        const wave = (r() - 0.5) * 14;
+        ctx.bezierCurveTo(w * 0.33, y + wave, w * 0.66, y - wave, w, y + (r() - 0.5) * 6);
+        ctx.stroke();
+      }
+      // Plank seams
+      ctx.fillStyle = 'rgba(8, 5, 3, 0.65)';
+      for (let p = 1; p < 4; p++) {
+        ctx.fillRect(0, (h / 4) * p - 1, w, 2.5);
+      }
+      // Subtle frost weathering
+      for (let i = 0; i < 320; i++) {
+        ctx.fillStyle = `rgba(180, 200, 215, ${0.03 + r() * 0.06})`;
+        ctx.fillRect(r() * w, r() * h, 4 + r() * 14, 1 + r() * 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createCarvedBandTexture() {
+      const w = 512, h = 128;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#251a12';
+      ctx.fillRect(0, 0, w, h);
+
+      // Gold/copper Norse geometric fretwork
+      ctx.strokeStyle = '#c88c44';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(0, 12, w, 104);
+      ctx.strokeStyle = '#e4b363';
+      ctx.lineWidth = 4;
+      for (let x = 0; x < w; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x + 8, 64);
+        ctx.lineTo(x + 32, 26);
+        ctx.lineTo(x + 56, 64);
+        ctx.lineTo(x + 32, 102);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x + 22, 64);
+        ctx.lineTo(x + 32, 46);
+        ctx.lineTo(x + 42, 64);
+        ctx.lineTo(x + 32, 82);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createEmberBedTexture() {
+      const size = 256;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
+      grad.addColorStop(0.0, '#fff2b0');
+      grad.addColorStop(0.28, '#ff7a18');
+      grad.addColorStop(0.62, '#9e2306');
+      grad.addColorStop(1.0, '#140c0a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      const r = mulberry32(303);
+      // Dark char chunks over glowing coals
+      for (let i = 0; i < 160; i++) {
+        const ang = r() * Math.PI * 2;
+        const dist = Math.sqrt(r()) * 116;
+        const x = 128 + Math.cos(ang) * dist;
+        const y = 128 + Math.sin(ang) * dist;
+        const rad = 4 + r() * 11;
+        ctx.fillStyle = `rgba(18, 11, 9, ${0.55 + r() * 0.4})`;
+        ctx.beginPath();
+        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createShieldTexture(variant) {
+      const size = 256;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      const cx = 128, cy = 128;
+
+      const palettes = [
+        ['#7f1d1d', '#d9c5a0'], // crimson & bone
+        ['#183654', '#d8a648'], // fjord blue & gold
+        ['#1d2429', '#b85c2b'], // iron black & rust ochre
+        ['#1e463b', '#cfd8d4']  // pine teal & frost silver
+      ];
+      const [colA, colB] = palettes[variant % palettes.length];
+
+      ctx.fillStyle = colA;
+      ctx.fillRect(0, 0, size, size);
+
+      // Swirl or quarter pattern
+      ctx.fillStyle = colB;
+      const slices = variant % 2 === 0 ? 8 : 4;
+      for (let i = 0; i < slices; i += 2) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        const a0 = (i / slices) * Math.PI * 2;
+        const a1 = ((i + 1) / slices) * Math.PI * 2;
+        ctx.arc(cx, cy, 126, a0, a1);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Plank seams
+      ctx.strokeStyle = 'rgba(10, 8, 6, 0.45)';
+      ctx.lineWidth = 2;
+      for (let y = 32; y < size; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(size, y);
+        ctx.stroke();
+      }
+
+      // Battle weathering + outer iron rim
+      ctx.strokeStyle = '#333b44';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 120, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const basaltTex = createBasaltTexture();
+    basaltTex.repeat.set(3, 3);
+    const woodTex = createWoodTexture('#3b291c', '#1a110b', 200);
+    woodTex.repeat.set(2, 2);
+    const darkWoodTex = createWoodTexture('#241a13', '#0f0a07', 180);
+    const carvedBandTex = createCarvedBandTexture();
+    const emberBedTex = createEmberBedTexture();
+    const shieldTextures = [0, 1, 2, 3].map(createShieldTexture);
+
+    // =========================================================================
+    // 3. LIGHTING RIG & MOOD PRESETS
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0x4b7496, 0x161d28, 0.58);
+    scene.add(hemiLight);
+
+    const moonLight = new THREE.DirectionalLight(0x88b8de, 0.95);
+    moonLight.position.set(-18, 24, -14);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.set(2048, 2048);
+    moonLight.shadow.camera.near = 2;
+    moonLight.shadow.camera.far = 75;
+    moonLight.shadow.camera.left = -22;
+    moonLight.shadow.camera.right = 22;
+    moonLight.shadow.camera.top = 22;
+    moonLight.shadow.camera.bottom = -22;
+    moonLight.shadow.bias = -0.0005;
+    scene.add(moonLight);
+
+    // Subtle aurora overhead tint light
+    const auroraFill = new THREE.DirectionalLight(0x46e0b8, 0.36);
+    auroraFill.position.set(8, 20, -24);
+    scene.add(auroraFill);
+
+    // Main hearth firelight (casts real shadows across snow-dusted flagstones & relics!)
+    const hearthPos = new THREE.Vector3(0.0, 2.2, -2.0);
+    const hearthLight = new THREE.PointLight(0xff8432, 26.0, 22.0, 1.55);
+    hearthLight.position.set(hearthPos.x, hearthPos.y + 1.15, hearthPos.z);
+    hearthLight.castShadow = true;
+    hearthLight.shadow.mapSize.set(1024, 1024);
+    hearthLight.shadow.bias = -0.0012;
+    hearthLight.shadow.radius = 3.0;
+    scene.add(hearthLight);
+
+    // Warm low fill bounce inside hearth pit
+    const hearthFill = new THREE.PointLight(0xff5518, 8.5, 11.0, 1.7);
+    hearthFill.position.set(hearthPos.x, hearthPos.y + 0.55, hearthPos.z + 0.3);
+    scene.add(hearthFill);
+
+    // Amber glass relic lantern light
+    const relicLanternLight = new THREE.PointLight(0xffa73b, 5.2, 8.5, 1.8);
+    relicLanternLight.position.set(1.55, 3.05, -0.35);
+    scene.add(relicLanternLight);
+
+    // Cyber rune bench subtle cyan-gold accent light
+    const runeLight = new THREE.PointLight(0x4be8d8, 3.2, 6.5, 1.9);
+    runeLight.position.set(2.35, 3.05, -1.55);
+    scene.add(runeLight);
+
+    // Dock amber lantern light
+    const dockLanternPos = new THREE.Vector3(2.35, 2.38, 9.85);
+    const dockLight = new THREE.PointLight(0xff9b38, 12.0, 14.5, 1.6);
+    dockLight.position.copy(dockLanternPos);
+    scene.add(dockLight);
+
+    const LIGHTING_MODES = [
+      {
+        name: 'Twilight',
+        fogColor: new THREE.Color(0x091322),
+        fogDensity: 0.011,
+        hemiSky: new THREE.Color(0x4f7ba0),
+        hemiGround: new THREE.Color(0x161d29),
+        hemiInt: 0.58,
+        moonColor: new THREE.Color(0x88b8de),
+        moonInt: 0.95,
+        auroraInt: 1.0,
+        auroraFillInt: 0.38,
+        skyZenith: new THREE.Color(0x040914),
+        skyHorizon: new THREE.Color(0x13263d),
+        horizonGlow: new THREE.Color(0x1e3852),
+        waveAmp: 1.0,
+        exposure: 1.08
+      },
+      {
+        name: 'Storm',
+        fogColor: new THREE.Color(0x0a1018),
+        fogDensity: 0.0155,
+        hemiSky: new THREE.Color(0x3a4d63),
+        hemiGround: new THREE.Color(0x11151d),
+        hemiInt: 0.44,
+        moonColor: new THREE.Color(0x7d99b8),
+        moonInt: 0.65,
+        auroraInt: 0.45,
+        auroraFillInt: 0.18,
+        skyZenith: new THREE.Color(0x05080f),
+        skyHorizon: new THREE.Color(0x17212e),
+        horizonGlow: new THREE.Color(0x253242),
+        waveAmp: 1.55,
+        exposure: 1.04
+      },
+      {
+        name: 'First Light',
+        fogColor: new THREE.Color(0x1c1c2c),
+        fogDensity: 0.010,
+        hemiSky: new THREE.Color(0xc48b78),
+        hemiGround: new THREE.Color(0x1d2332),
+        hemiInt: 0.78,
+        moonColor: new THREE.Color(0xffbe8a),
+        moonInt: 1.35,
+        auroraInt: 0.32,
+        auroraFillInt: 0.14,
+        skyZenith: new THREE.Color(0x0c1428),
+        skyHorizon: new THREE.Color(0x4b3344),
+        horizonGlow: new THREE.Color(0xd97d54),
+        waveAmp: 0.85,
+        exposure: 1.12
+      }
+    ];
+    let currentLightingIdx = 0;
+
+    // =========================================================================
+    // 4. CUSTOM GLSL SHADER #1: AURORA BOREALIS & CRISP STARFIELD SKY DOME
+    // =========================================================================
+    const skyUniforms = {
+      uTime: { value: 0 },
+      uZenith: { value: LIGHTING_MODES[0].skyZenith.clone() },
+      uHorizon: { value: LIGHTING_MODES[0].skyHorizon.clone() },
+      uHorizonGlow: { value: LIGHTING_MODES[0].horizonGlow.clone() },
+      uAuroraInt: { value: 1.0 }
+    };
+
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: skyUniforms,
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vWorldDir;
+        uniform float uTime;
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uHorizonGlow;
+        uniform float uAuroraInt;
+
+        // Smooth value noise for organic aurora curtains (no grainy TV static!)
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 4; i++) {
+            v += a * vnoise(p);
+            p = rot * p * 2.02;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        // Crisp pinpoint starfield via spherical cell grid
+        float starLayer(vec3 dir, float scale, float density) {
+          vec3 p = dir * scale;
+          vec3 id = floor(p);
+          vec3 f = fract(p) - 0.5;
+          float rnd = hash21(id.xy + id.z * 37.17);
+          if (rnd < density) return 0.0;
+          vec3 offset = vec3(
+            hash21(id.yz + 11.3),
+            hash21(id.zx + 23.7),
+            hash21(id.xy + 41.9)
+          ) - 0.5;
+          float d = length(f - offset * 0.55);
+          float twinkle = 0.72 + 0.28 * sin(uTime * (1.8 + rnd * 3.0) + rnd * 62.0);
+          return smoothstep(0.075, 0.012, d) * twinkle * (0.45 + 0.55 * fract(rnd * 19.3));
+        }
+
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float elev = clamp(dir.y, 0.0, 1.0);
+
+          // Base twilight gradient
+          vec3 col = mix(uHorizon, uZenith, pow(elev, 0.52));
+
+          // Soft directional horizon glow over the fjord opening (-Z)
+          float fjordDir = smoothstep(-0.2, 0.95, -dir.z);
+          float horizBand = exp(-elev * 7.5);
+          col += uHorizonGlow * horizBand * (0.35 + 0.65 * fjordDir);
+
+          // Crisp stars above the horizon
+          float starMask = smoothstep(0.04, 0.25, elev);
+          float s1 = starLayer(dir, 72.0, 0.962);
+          float s2 = starLayer(dir, 128.0, 0.976) * 0.65;
+          vec3 starCol = mix(vec3(0.78, 0.88, 1.0), vec3(1.0, 0.92, 0.78), hash21(floor(dir.xz * 90.0)));
+          col += starCol * (s1 + s2) * starMask * (0.65 + 0.35 * uAuroraInt);
+
+          // Layered Aurora Borealis Curtains (silky folded ribbons)
+          if (dir.y > 0.015 && uAuroraInt > 0.01) {
+            vec3 auroraAcc = vec3(0.0);
+            float t = uTime * 0.14;
+
+            for (int i = 0; i < 4; i++) {
+              float fi = float(i);
+              float h = 0.26 + fi * 0.11;
+              vec2 uv = dir.xz / (dir.y + h);
+              uv.x += fi * 0.65;
+              uv.y += fi * 0.35;
+
+              // Gently undulating ribbon curve
+              float wave = sin(uv.x * 1.15 + t * (1.1 + fi * 0.18) + sin(uv.x * 0.55 - t * 0.7)) * 0.55;
+              float warp = fbm(vec2(uv.x * 0.65 + t * 0.45, uv.y * 0.45 - t * 0.25)) * 0.75;
+              float distToRibbon = abs(uv.y + 1.15 - wave - warp * 0.65);
+
+              // Sharp lower edge, soft vertical curtain rays
+              float ribbon = exp(-distToRibbon * (3.8 + fi * 0.55));
+              float rays = 0.55 + 0.45 * fbm(vec2(uv.x * 3.4 - t * 0.6, fi * 2.1 + t * 0.35));
+              float curtain = ribbon * rays;
+
+              // Height color transition: emerald green -> electric cyan -> violet crown
+              float heightBlend = smoothstep(0.06, 0.46, elev);
+              vec3 lowCol = vec3(0.10, 0.92, 0.56);
+              vec3 midCol = vec3(0.14, 0.78, 0.88);
+              vec3 topCol = vec3(0.46, 0.24, 0.82);
+              vec3 bandCol = mix(lowCol, midCol, smoothstep(0.0, 0.55, heightBlend));
+              bandCol = mix(bandCol, topCol, smoothstep(0.45, 1.0, heightBlend));
+
+              auroraAcc += bandCol * curtain * (0.42 - fi * 0.06);
+            }
+
+            // Fade aurora gracefully near horizon and directly overhead
+            float vertFade = smoothstep(0.02, 0.16, elev) * smoothstep(0.95, 0.35, elev);
+            // Emphasize aurora in the northern fjord backdrop (-Z)
+            float northBias = 0.55 + 0.45 * smoothstep(-0.6, 0.7, -dir.z);
+            col += auroraAcc * vertFade * northBias * uAuroraInt * 1.25;
+          }
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(185, 48, 32), skyMat);
+    scene.add(skyDome);
+
+    // =========================================================================
+    // 5. CUSTOM GLSL SHADER #2: GERSTNER FJORD WATER WITH AURORA/FIRE REFLECTION & FOAM
+    // =========================================================================
+    const waterUniforms = {
+      uTime: { value: 0 },
+      uWaveAmp: { value: 1.0 },
+      uFogColor: { value: LIGHTING_MODES[0].fogColor.clone() },
+      uFogDensity: { value: LIGHTING_MODES[0].fogDensity },
+      uSkyHorizon: { value: LIGHTING_MODES[0].skyHorizon.clone() },
+      uSkyZenith: { value: LIGHTING_MODES[0].skyZenith.clone() },
+      uAuroraInt: { value: 1.0 },
+      uHearthPos: { value: new THREE.Vector3(0.0, 3.3, -2.0) },
+      uHearthColor: { value: new THREE.Color(0xff8432) },
+      uHearthPower: { value: 1.0 },
+      uDockPos: { value: dockLanternPos.clone() },
+      uDockColor: { value: new THREE.Color(0xffa43c) },
+      uShipPos: { value: new THREE.Vector2(-1.8, 8.2) }
+    };
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: waterUniforms,
+      vertexShader: /* glsl */ `
+        precision highp float;
+        uniform float uTime;
+        uniform float uWaveAmp;
+
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vWaveCrest;
+
+        // 4-wave Gerstner displacement with exact analytical tangent/binormal
+        void gerstnerWave(vec2 dir, float steepness, float wavelength, float speed, vec3 p, inout vec3 disp, inout vec3 tangent, inout vec3 binormal) {
+          float k = 6.2831853 / wavelength;
+          float c = sqrt(9.8 / k) * speed;
+          vec2 d = normalize(dir);
+          float f = k * (dot(d, p.xz) - c * uTime);
+          float a = (steepness / k) * uWaveAmp;
+
+          disp.x += d.x * (a * cos(f));
+          disp.y += a * sin(f);
+          disp.z += d.y * (a * cos(f));
+
+          float wa = k * a;
+          tangent += vec3(
+            -d.x * d.x * (wa * sin(f)),
+            d.x * (wa * cos(f)),
+            -d.x * d.y * (wa * sin(f))
+          );
+          binormal += vec3(
+            -d.x * d.y * (wa * sin(f)),
+            d.y * (wa * cos(f)),
+            -d.y * d.y * (wa * sin(f))
+          );
+        }
+
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vec3 disp = vec3(0.0);
+          vec3 tangent = vec3(1.0, 0.0, 0.0);
+          vec3 binormal = vec3(0.0, 0.0, 1.0);
+
+          // Dampen waves slightly right at the sheltered inner cove shore
+          float shelter = smoothstep(4.5, 16.0, length(wp.xz - vec2(0.0, -2.0)));
+          float localAmp = mix(0.45, 1.0, shelter);
+
+          gerstnerWave(vec2(0.32, 0.94), 0.095 * localAmp, 11.5, 0.72, wp.xyz, disp, tangent, binormal);
+          gerstnerWave(vec2(-0.55, 0.83), 0.075 * localAmp, 7.2, 0.85, wp.xyz, disp, tangent, binormal);
+          gerstnerWave(vec2(0.78, 0.62), 0.055 * localAmp, 4.1, 0.95, wp.xyz, disp, tangent, binormal);
+          gerstnerWave(vec2(-0.88, -0.45), 0.042 * localAmp, 2.5, 1.10, wp.xyz, disp, tangent, binormal);
+
+          vec3 finalPos = wp.xyz + disp;
+          vWorldPos = finalPos;
+          vNormal = normalize(cross(binormal, tangent));
+          vWaveCrest = disp.y;
+
+          gl_Position = projectionMatrix * viewMatrix * vec4(finalPos, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform float uTime;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+        uniform vec3 uSkyHorizon;
+        uniform vec3 uSkyZenith;
+        uniform float uAuroraInt;
+        uniform vec3 uHearthPos;
+        uniform vec3 uHearthColor;
+        uniform float uHearthPower;
+        uniform vec3 uDockPos;
+        uniform vec3 uDockColor;
+        uniform vec2 uShipPos;
+
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vWaveCrest;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * vnoise(p);
+            p = p * 2.05 + vec2(1.7, 9.2);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        // Approximate shoreline signed distance for promontory, islets, cliffs, jetty & ship
+        float shoreDistance(vec2 p) {
+          // Promontory centered at (0, -2.0)
+          float dProm = length((p - vec2(0.0, -2.0)) * vec2(0.86, 0.96)) - 6.35;
+          // Left & right basalt fjord cliffs
+          float dLeft = abs(p.x + 16.5) - 4.2 + sin(p.y * 0.14) * 1.6;
+          float dRight = abs(p.x - 16.5) - 4.2 + cos(p.y * 0.13) * 1.6;
+          // Sea stacks
+          float dStack1 = length(p - vec2(-9.6, 8.8)) - 2.35;
+          float dStack2 = length(p - vec2(10.6, 6.8)) - 2.1;
+          float dStack3 = length(p - vec2(-6.2, 16.2)) - 1.75;
+          // Longship hull footprint (rotated capsule)
+          vec2 sp = p - uShipPos;
+          float cs = cos(-0.44), sn = sin(-0.44);
+          vec2 sr = vec2(sp.x * cs - sp.y * sn, sp.x * sn + sp.y * cs);
+          vec2 q = vec2(max(abs(sr.x) - 0.85, 0.0), max(abs(sr.y) - 3.6, 0.0));
+          float dShip = length(q) - 0.45;
+          // Jetty pilings strip
+          vec2 jp = p - vec2(1.65, 7.2);
+          float dJetty = max(abs(jp.x) - 1.15, abs(jp.y) - 3.1);
+
+          float d = min(dProm, min(dLeft, dRight));
+          d = min(d, min(dStack1, min(dStack2, dStack3)));
+          d = min(d, min(dShip, dJetty));
+          return d;
+        }
+
+        void main() {
+          vec3 V = normalize(cameraPosition - vWorldPos);
+
+          // Fine animated capillary ripple normal perturbation
+          vec2 ruv1 = vWorldPos.xz * 0.55 + vec2(uTime * 0.18, -uTime * 0.24);
+          vec2 ruv2 = vWorldPos.xz * 1.18 + vec2(-uTime * 0.27, uTime * 0.16);
+          float n1 = fbm(ruv1);
+          float n2 = fbm(ruv2);
+          vec3 microN = normalize(vec3((n1 - 0.5) * 0.34 + (n2 - 0.5) * 0.22, 1.0, (n2 - 0.5) * 0.34 - (n1 - 0.5) * 0.22));
+          vec3 N = normalize(mix(vNormal, microN, 0.42));
+
+          float NoV = max(dot(N, V), 0.001);
+          float fresnel = 0.035 + 0.965 * pow(1.0 - NoV, 4.2);
+
+          // Depth absorption color
+          float dShore = shoreDistance(vWorldPos.xz);
+          float shallow = 1.0 - smoothstep(0.0, 5.5, max(dShore, 0.0));
+          vec3 deepCol = vec3(0.015, 0.045, 0.085);
+          vec3 shallowCol = vec3(0.045, 0.135, 0.165);
+          vec3 waterBody = mix(deepCol, shallowCol, shallow);
+
+          // Sky + Aurora reflection
+          vec3 R = reflect(-V, N);
+          float reflElev = clamp(R.y, 0.0, 1.0);
+          vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(reflElev, 0.55));
+
+          // Shimmering aurora reflection streaks on the wave facets
+          float aurWave = sin(vWorldPos.x * 0.28 + R.x * 3.5 + uTime * 0.45) * 0.5 + 0.5;
+          float aurNoise = fbm(vec2(vWorldPos.x * 0.14 + R.x * 2.2, vWorldPos.z * 0.10 - uTime * 0.22));
+          float aurBand = smoothstep(0.28, 0.82, aurWave * 0.55 + aurNoise * 0.65);
+          vec3 aurCol = mix(vec3(0.10, 0.85, 0.58), vec3(0.32, 0.48, 0.92), aurNoise);
+          skyRefl += aurCol * aurBand * uAuroraInt * 0.58 * (1.0 - reflElev * 0.6);
+
+          vec3 col = mix(waterBody, skyRefl, clamp(fresnel * 1.08, 0.0, 0.94));
+
+          // Warm Hearth Firelight Reflection across the dark fjord water
+          vec3 toHearth = uHearthPos - vWorldPos;
+          float hDist = length(toHearth);
+          vec3 Lh = toHearth / max(hDist, 0.001);
+          vec3 Hh = normalize(Lh + V);
+          float hSpec = pow(max(dot(N, Hh), 0.0), 42.0);
+          float hBroad = pow(max(dot(N, Hh), 0.0), 8.0);
+          float hAtten = 1.0 / (1.0 + 0.016 * hDist * hDist);
+          col += uHearthColor * (hSpec * 2.4 + hBroad * 0.35) * hAtten * uHearthPower;
+
+          // Amber Dock Lantern Reflection
+          vec3 toDock = uDockPos - vWorldPos;
+          float dDist = length(toDock);
+          vec3 Ld = toDock / max(dDist, 0.001);
+          vec3 Hd = normalize(Ld + V);
+          float dSpec = pow(max(dot(N, Hd), 0.0), 58.0);
+          float dBroad = pow(max(dot(N, Hd), 0.0), 10.0);
+          float dAtten = 1.0 / (1.0 + 0.045 * dDist * dDist);
+          col += uDockColor * (dSpec * 2.8 + dBroad * 0.42) * dAtten;
+
+          // Moonlight crisp specular glints
+          vec3 Lmoon = normalize(vec3(-0.45, 0.65, -0.55));
+          vec3 Hmoon = normalize(Lmoon + V);
+          float mSpec = pow(max(dot(N, Hmoon), 0.0), 96.0);
+          col += vec3(0.65, 0.85, 1.0) * mSpec * 0.55;
+
+          // Shoreline lacy animated foam
+          float foamNoise = fbm(vWorldPos.xz * 1.45 + vec2(uTime * 0.14, -uTime * 0.18));
+          float waveLap = sin(dShore * 4.5 - uTime * 2.6 + foamNoise * 3.0) * 0.5 + 0.5;
+          float foamBand = (1.0 - smoothstep(-0.15, 1.45, dShore)) * smoothstep(0.32, 0.72, foamNoise + (1.0 - smoothstep(0.0, 0.65, dShore)) * 0.42);
+          float rippleLine = (1.0 - smoothstep(0.0, 1.65, abs(dShore - 0.55))) * waveLap * smoothstep(0.45, 0.78, foamNoise);
+          float foam = clamp(foamBand * 0.82 + rippleLine * 0.45, 0.0, 0.85);
+          vec3 foamCol = mix(vec3(0.62, 0.78, 0.86), vec3(0.92, 0.78, 0.62), clamp(hAtten * 2.2 + dAtten * 2.0, 0.0, 0.65));
+          col = mix(col, foamCol, foam);
+
+          // Atmospheric exponential fog matching Three.js FogExp2
+          float distCam = length(cameraPosition - vWorldPos);
+          float fogFactor = 1.0 - exp(-pow(distCam * uFogDensity, 2.0));
+          col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+
+    const waterGeo = new THREE.PlaneGeometry(240, 240, 200, 200);
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.y = 0.0;
+    scene.add(waterMesh);
+
+    // =========================================================================
+    // 6. SHARED PBR MATERIALS (BASALT, SNOW-DUSTED STONE, TIMBER, COPPER, OBSIDIAN)
+    // =========================================================================
+    const basaltMat = new THREE.MeshStandardMaterial({
+      map: basaltTex,
+      bumpMap: basaltTex,
+      bumpScale: 0.08,
+      color: 0x3b4452,
+      roughness: 0.86,
+      metalness: 0.08
+    });
+
+    const snowMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe9f4,
+      roughness: 0.72,
+      metalness: 0.04
+    });
+
+    const timberMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      bumpMap: woodTex,
+      bumpScale: 0.05,
+      color: 0x7c5c43,
+      roughness: 0.84,
+      metalness: 0.06
+    });
+
+    const darkTimberMat = new THREE.MeshStandardMaterial({
+      map: darkWoodTex,
+      bumpMap: darkWoodTex,
+      bumpScale: 0.06,
+      color: 0x5c4636,
+      roughness: 0.88,
+      metalness: 0.08
+    });
+
+    const carvedBandMat = new THREE.MeshStandardMaterial({
+      map: carvedBandTex,
+      roughness: 0.52,
+      metalness: 0.45
+    });
+
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x262c34,
+      roughness: 0.56,
+      metalness: 0.82
+    });
+
+    const obsidianMat = new THREE.MeshStandardMaterial({
+      color: 0x151b24,
+      roughness: 0.28,
+      metalness: 0.72
+    });
+
+    const copperMat = new THREE.MeshStandardMaterial({
+      color: 0xb06d42,
+      roughness: 0.36,
+      metalness: 0.86
+    });
+
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xc89a4b,
+      roughness: 0.32,
+      metalness: 0.88
+    });
+
+    const mossMat = new THREE.MeshStandardMaterial({
+      color: 0x2a5442,
+      roughness: 0.94,
+      metalness: 0.02
+    });
+
+    // =========================================================================
+    // 7. ROCKY PROMONTORY, FLAGSTONES, FJORD CLIFFS, SEA STACKS & MOUNTAINS
+    // =========================================================================
+    const terrainGroup = new THREE.Group();
+    scene.add(terrainGroup);
+
+    // Helper: create faceted basalt rock with vertex-colored snow caps on upward faces
+    function createSnowBasaltRock(radiusTop, radiusBottom, height, radialSegs, heightSegs, noiseAmp, seedVal, snowThreshold = 0.62) {
+      const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, radialSegs, heightSegs);
+      const pos = geo.attributes.position;
+      const r = mulberry32(seedVal);
+      const offsets = [];
+      for (let i = 0; i < radialSegs + 1; i++) offsets.push(0.82 + r() * 0.36);
+
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        let z = pos.getZ(i);
+        const ang = Math.atan2(z, x);
+        const hNorm = (y + height * 0.5) / height;
+        const radialScale = 0.85 + 0.18 * Math.sin(ang * 3.0 + seedVal) + 0.12 * Math.cos(ang * 5.0 - seedVal * 0.5);
+        const crag = (Math.sin(x * 1.4 + y * 1.9 + seedVal) * Math.cos(z * 1.5 - seedVal)) * noiseAmp;
+        // Keep top plateau fairly flat if snowThreshold < 0.7 and heightSegs > 2
+        const topFlatten = hNorm > 0.92 ? 0.12 : 1.0;
+        x = x * radialScale + crag * topFlatten;
+        z = z * radialScale + crag * topFlatten;
+        if (hNorm < 0.95) {
+          y += Math.sin(ang * 4.0 + seedVal) * noiseAmp * 0.35;
+        }
+        pos.setXYZ(i, x, y, z);
+      }
+      geo.computeVertexNormals();
+
+      // Vertex colors: dark basalt transitioning to frosted snow on upward normals
+      const norm = geo.attributes.normal;
+      const colors = new Float32Array(pos.count * 3);
+      const cRock = new THREE.Color(0x28313d);
+      const cSnow = new THREE.Color(0xd2e3f0);
+      const tmp = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) {
+        const ny = norm.getY(i);
+        const py = pos.getY(i);
+        const snowMix = smoothstep(snowThreshold, snowThreshold + 0.26, ny) * smoothstep(-height * 0.15, height * 0.2, py);
+        tmp.copy(cRock).lerp(cSnow, snowMix * 0.82);
+        colors[i * 3] = tmp.r;
+        colors[i * 3 + 1] = tmp.g;
+        colors[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: basaltTex,
+        bumpMap: basaltTex,
+        bumpScale: 0.08,
+        vertexColors: true,
+        roughness: 0.84,
+        metalness: 0.08
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    }
+
+    // Main Rocky Promontory (top terrace at y = 2.1)
+    const promontory = createSnowBasaltRock(5.55, 7.6, 4.4, 22, 6, 0.42, 701, 0.72);
+    promontory.position.set(0.0, -0.1, -2.0);
+    terrainGroup.add(promontory);
+
+    // Secondary shoulder boulders framing the promontory
+    const shoulderConfigs = [
+      { pos: [-4.6, 0.7, -3.5], rT: 1.8, rB: 3.1, h: 3.4, seed: 711 },
+      { pos: [4.8, 0.65, -3.2], rT: 1.9, rB: 3.2, h: 3.3, seed: 712 },
+      { pos: [-4.9, 0.25, 0.9], rT: 1.4, rB: 2.5, h: 2.4, seed: 713 },
+      { pos: [4.5, 0.2, 1.3], rT: 1.3, rB: 2.3, h: 2.2, seed: 714 },
+      { pos: [0.0, 1.3, -6.9], rT: 3.2, rB: 5.2, h: 4.8, seed: 715 }
+    ];
+    for (const sc of shoulderConfigs) {
+      const m = createSnowBasaltRock(sc.rT, sc.rB, sc.h, 12, 4, 0.35, sc.seed, 0.62);
+      m.position.set(sc.pos[0], sc.pos[1], sc.pos[2]);
+      terrainGroup.add(m);
+    }
+
+    // Hewn Dark Basalt Flagstones on the Promontory Terrace (y = 2.12)
+    const flagstoneGroup = new THREE.Group();
+    flagstoneGroup.position.set(0, 2.12, -2.0);
+    terrainGroup.add(flagstoneGroup);
+
+    const ringSpecs = [
+      { radius: 1.85, count: 12, w: 0.95, d: 0.72 },
+      { radius: 2.75, count: 16, w: 1.05, d: 0.78 },
+      { radius: 3.72, count: 20, w: 1.12, d: 0.84 },
+      { radius: 4.60, count: 22, w: 1.10, d: 0.74 }
+    ];
+    for (const rs of ringSpecs) {
+      for (let i = 0; i < rs.count; i++) {
+        const a = (i / rs.count) * Math.PI * 2 + (rng() - 0.5) * 0.04;
+        const slabGeo = new THREE.BoxGeometry(
+          rs.w * (0.88 + rng() * 0.16),
+          0.14 + rng() * 0.06,
+          rs.d * (0.86 + rng() * 0.18)
+        );
+        const slab = new THREE.Mesh(slabGeo, basaltMat);
+        slab.position.set(Math.cos(a) * rs.radius, (rng() - 0.5) * 0.025, Math.sin(a) * rs.radius);
+        slab.rotation.y = -a + Math.PI * 0.5 + (rng() - 0.5) * 0.08;
+        slab.receiveShadow = true;
+        slab.castShadow = true;
+        flagstoneGroup.add(slab);
+      }
+    }
+
+    // Stone steps leading down from promontory to wooden jetty
+    for (let s = 0; s < 5; s++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.28, 0.62), basaltMat);
+      step.position.set(1.55, 1.98 - s * 0.28, 2.15 + s * 0.48);
+      step.receiveShadow = true;
+      step.castShadow = true;
+      terrainGroup.add(step);
+    }
+
+    // Steep Layered Dark-Basalt Fjord Cliffs (left & right cove walls)
+    const cliffConfigs = [
+      // Left wall
+      { pos: [-16.5, 5.5, -14.0], rT: 5.5, rB: 9.8, h: 16.5, seed: 801 },
+      { pos: [-19.0, 7.2, -4.0], rT: 6.2, rB: 10.5, h: 19.5, seed: 802 },
+      { pos: [-18.5, 5.0, 6.5], rT: 4.8, rB: 8.8, h: 14.5, seed: 803 },
+      { pos: [-23.0, 8.5, -24.0], rT: 7.5, rB: 13.0, h: 23.0, seed: 804 },
+      // Right wall
+      { pos: [16.5, 5.2, -13.5], rT: 5.4, rB: 9.6, h: 16.0, seed: 805 },
+      { pos: [19.2, 6.8, -3.5], rT: 5.8, rB: 10.2, h: 18.5, seed: 806 },
+      { pos: [18.8, 4.6, 7.0], rT: 4.6, rB: 8.5, h: 13.8, seed: 807 },
+      { pos: [23.5, 8.2, -25.0], rT: 7.2, rB: 12.6, h: 22.0, seed: 808 },
+      // Sea stacks in the cove
+      { pos: [-9.6, 0.8, 8.8], rT: 1.0, rB: 2.6, h: 4.2, seed: 809 },
+      { pos: [10.6, 0.6, 6.8], rT: 0.9, rB: 2.3, h: 3.6, seed: 810 },
+      { pos: [-6.2, 0.3, 16.2], rT: 0.7, rB: 1.9, h: 2.6, seed: 811 }
+    ];
+    for (const cc of cliffConfigs) {
+      const cliff = createSnowBasaltRock(cc.rT, cc.rB, cc.h, 11, 5, 0.95, cc.seed, 0.56);
+      cliff.position.set(cc.pos[0], cc.pos[1], cc.pos[2]);
+      terrainGroup.add(cliff);
+    }
+
+    // Distant Snow-Capped Mountain Silhouette framing the fjord V-notch (-Z)
+    function createDistantMountain(x, z, radius, height, seedVal) {
+      const geo = new THREE.ConeGeometry(radius, height, 14, 6);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let vx = pos.getX(i);
+        let vy = pos.getY(i);
+        let vz = pos.getZ(i);
+        const hNorm = (vy + height * 0.5) / height;
+        const ridge = Math.sin(vx * 0.16 + seedVal) * Math.cos(vz * 0.16 - seedVal) * (1.0 - hNorm * 0.4) * 3.2;
+        pos.setXYZ(i, vx + ridge, vy, vz + ridge * 0.7);
+      }
+      geo.computeVertexNormals();
+      const norm = geo.attributes.normal;
+      const cols = new Float32Array(pos.count * 3);
+      const cDark = new THREE.Color(0x162030);
+      const cCap = new THREE.Color(0xc2d8ec);
+      const tmp = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) {
+        const hNorm = (pos.getY(i) + height * 0.5) / height;
+        const snow = smoothstep(0.42, 0.72, hNorm) * smoothstep(0.32, 0.62, norm.getY(i));
+        tmp.copy(cDark).lerp(cCap, snow);
+        cols[i * 3] = tmp.r;
+        cols[i * 3 + 1] = tmp.g;
+        cols[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.04
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, height * 0.45 - 1.5, z);
+      return m;
+    }
+
+    terrainGroup.add(createDistantMountain(-36, -68, 32, 36, 901));
+    terrainGroup.add(createDistantMountain(38, -72, 34, 38, 902));
+    terrainGroup.add(createDistantMountain(-14, -84, 28, 30, 903));
+    terrainGroup.add(createDistantMountain(16, -86, 29, 32, 904));
+    terrainGroup.add(createDistantMountain(0, -104, 36, 26, 905));
+
+    // Dark Nordic Pines with Snow-Capped Boughs
+    const pineBarkMat = new THREE.MeshStandardMaterial({ color: 0x231811, roughness: 0.92 });
+    const pineNeedlesMat = new THREE.MeshStandardMaterial({ color: 0x132620, roughness: 0.88 });
+
+    function createNordicPine(scale = 1.0) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * scale, 0.22 * scale, 2.6 * scale, 6), pineBarkMat);
+      trunk.position.y = 1.3 * scale;
+      trunk.castShadow = true;
+      g.add(trunk);
+
+      const tiers = 5;
+      for (let t = 0; t < tiers; t++) {
+        const frac = t / (tiers - 1);
+        const rad = (1.55 - frac * 1.05) * scale;
+        const h = (1.35 - frac * 0.35) * scale;
+        const y = (1.45 + t * 0.88) * scale;
+        const bough = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 7), pineNeedlesMat);
+        bough.position.y = y;
+        bough.rotation.y = t * 0.7;
+        bough.castShadow = true;
+        bough.receiveShadow = true;
+        g.add(bough);
+
+        // Snow cap on upper bough slope
+        const snowCap = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.84, h * 0.45, 7), snowMat);
+        snowCap.position.y = y + h * 0.28;
+        snowCap.rotation.y = t * 0.7;
+        g.add(snowCap);
+      }
+      return g;
+    }
+
+    const pinePlacements = [
+      // Behind promontory ridge
+      [-4.8, 2.2, -5.6, 0.95], [-2.2, 3.2, -7.2, 1.15], [1.8, 3.1, -7.6, 1.08], [4.9, 2.1, -5.2, 0.92],
+      [6.4, 1.4, -3.0, 0.82], [-6.5, 1.5, -2.8, 0.88],
+      // Left cliff ledges
+      [-13.8, 7.6, -12.2, 1.25], [-15.2, 9.8, -5.0, 1.35], [-14.2, 7.2, 4.2, 1.12],
+      [-17.4, 12.2, -16.5, 1.45], [-16.0, 11.4, -1.5, 1.28], [-15.5, 8.8, 8.0, 1.05],
+      // Right cliff ledges
+      [13.6, 7.4, -11.5, 1.22], [15.0, 9.5, -4.5, 1.32], [14.5, 6.8, 5.2, 1.10],
+      [17.2, 11.8, -17.0, 1.40], [16.2, 10.8, -0.8, 1.24], [15.4, 8.2, 8.5, 1.02]
+    ];
+    for (const [px, py, pz, ps] of pinePlacements) {
+      const pine = createNordicPine(ps);
+      pine.position.set(px, py, pz);
+      pine.rotation.y = rng() * Math.PI * 2;
+      terrainGroup.add(pine);
+    }
+
+    // =========================================================================
+    // 8. CENTERPIECE: DAWNSTEAD HEARTH SHRINE & CUSTOM GLSL FLAME
+    // =========================================================================
+    const shrineGroup = new THREE.Group();
+    shrineGroup.position.set(0.0, 2.18, -2.0);
+    scene.add(shrineGroup);
+
+    // Circular Stone-and-Iron Hearth Pit
+    const hearthRingCount = 16;
+    const hearthRadius = 1.28;
+    for (let i = 0; i < hearthRingCount; i++) {
+      const a = (i / hearthRingCount) * Math.PI * 2;
+      const stone = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.42 + (i % 2) * 0.05, 0.44),
+        basaltMat
+      );
+      stone.position.set(Math.cos(a) * hearthRadius, 0.2, Math.sin(a) * hearthRadius);
+      stone.rotation.y = -a + Math.PI * 0.5;
+      stone.castShadow = true;
+      stone.receiveShadow = true;
+      shrineGroup.add(stone);
+    }
+
+    // Forged iron tension bands around hearth curb
+    const ironBand1 = new THREE.Mesh(new THREE.TorusGeometry(hearthRadius + 0.21, 0.032, 8, 40), ironMat);
+    ironBand1.rotation.x = Math.PI / 2;
+    ironBand1.position.y = 0.28;
+    shrineGroup.add(ironBand1);
+
+    const ironBand2 = new THREE.Mesh(new THREE.TorusGeometry(hearthRadius + 0.21, 0.028, 8, 40), ironMat);
+    ironBand2.rotation.x = Math.PI / 2;
+    ironBand2.position.y = 0.11;
+    shrineGroup.add(ironBand2);
+
+    // Glowing Ember Bed
+    const emberMat = new THREE.MeshStandardMaterial({
+      map: emberBedTex,
+      emissiveMap: emberBedTex,
+      emissive: new THREE.Color(0xff6b1a),
+      emissiveIntensity: 2.3,
+      roughness: 0.9
+    });
+    const emberBed = new THREE.Mesh(new THREE.CircleGeometry(hearthRadius - 0.14, 24), emberMat);
+    emberBed.rotation.x = -Math.PI / 2;
+    emberBed.position.y = 0.16;
+    shrineGroup.add(emberBed);
+
+    // Crossed charred timber logs inside the fire
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.25;
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 1.35, 7), darkTimberMat);
+      log.position.set(Math.cos(a) * 0.34, 0.34, Math.sin(a) * 0.34);
+      log.rotation.z = Math.PI * 0.32;
+      log.rotation.y = a;
+      log.castShadow = true;
+      shrineGroup.add(log);
+    }
+
+    // CUSTOM GLSL SHADER #3: ANIMATED HEARTH FLAME TONGUES
+    const flameUniforms = {
+      uTime: { value: 0 }
+    };
+    const flameMat = new THREE.ShaderMaterial({
+      uniforms: flameUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        precision highp float;
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float h = uv.y;
+          // Organic wind-flicker sway stronger toward flame tip
+          float swayX = sin(uTime * 5.2 + h * 4.5 + position.z * 3.0) * 0.16 * h * h;
+          float swayZ = cos(uTime * 4.4 + h * 3.8 + position.x * 3.0) * 0.14 * h * h;
+          p.x += swayX;
+          p.z += swayZ;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform float uTime;
+        varying vec2 vUv;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(234.34, 435.345));
+          p += dot(p, p + 34.23);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * vnoise(p);
+            p *= 2.05;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 uv = vUv;
+          float x = abs(uv.x - 0.5) * 2.0;
+          float y = uv.y;
+
+          // Upward-scrolling fire turbulence
+          float n1 = fbm(vec2(uv.x * 3.6, uv.y * 2.8 - uTime * 2.8));
+          float n2 = fbm(vec2(uv.x * 6.5 + 2.1, uv.y * 4.6 - uTime * 4.1));
+          float turb = n1 * 0.65 + n2 * 0.35;
+
+          // Tapered tongue silhouette
+          float width = mix(0.88, 0.08, pow(y, 0.85));
+          float shape = 1.0 - smoothstep(width * 0.35, width, x + (turb - 0.5) * 0.52);
+          float vertMask = smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.45, 0.98, y + (turb - 0.5) * 0.38));
+
+          float intensity = clamp(shape * vertMask * (0.75 + 0.65 * turb), 0.0, 1.0);
+          if (intensity < 0.02) discard;
+
+          // Rich thermal fire color ramp
+          vec3 deepRed = vec3(0.85, 0.14, 0.02);
+          vec3 amber = vec3(1.0, 0.48, 0.06);
+          vec3 gold = vec3(1.0, 0.84, 0.34);
+          vec3 core = vec3(1.0, 0.97, 0.86);
+
+          vec3 col = mix(deepRed, amber, smoothstep(0.12, 0.45, intensity));
+          col = mix(col, gold, smoothstep(0.42, 0.75, intensity));
+          col = mix(col, core, smoothstep(0.75, 0.96, intensity) * (1.0 - y * 0.65));
+
+          gl_FragColor = vec4(col * 1.45, intensity * 0.92);
+        }
+      `
+    });
+
+    // Multi-layered intersecting flame planes for rich 360-degree volumetric look
+    const flameGroup = new THREE.Group();
+    flameGroup.position.y = 0.24;
+    shrineGroup.add(flameGroup);
+    const flameGeo = new THREE.PlaneGeometry(1.55, 2.15, 10, 18);
+    flameGeo.translate(0, 1.02, 0);
+    for (let i = 0; i < 4; i++) {
+      const fMesh = new THREE.Mesh(flameGeo, flameMat);
+      fMesh.rotation.y = (i / 4) * Math.PI;
+      fMesh.scale.set(1.0 - i * 0.07, 1.0 + (i % 2) * 0.14, 1.0);
+      flameGroup.add(fMesh);
+    }
+
+    // Carved Timber Shrine Posts & Overhead Runic Arch (semi-circle behind hearth)
+    const postAngles = [-2.42, -1.82, -1.32, -0.72]; // Behind hearth (-Z side)
+    const postRadius = 3.25;
+    const postPositions = [];
+
+    for (let i = 0; i < postAngles.length; i++) {
+      const a = postAngles[i];
+      const px = Math.cos(a) * postRadius;
+      const pz = Math.sin(a) * postRadius;
+      const h = (i === 1 || i === 2) ? 4.35 : 3.55;
+      postPositions.push(new THREE.Vector3(px, h, pz));
+
+      const postGroup = new THREE.Group();
+      postGroup.position.set(px, 0, pz);
+      postGroup.lookAt(0, 0, 0);
+
+      // Stone plinth base
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.62), basaltMat);
+      plinth.position.y = 0.21;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      postGroup.add(plinth);
+
+      // Main hewn timber shaft
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, h, 8), darkTimberMat);
+      shaft.position.y = h * 0.5 + 0.18;
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+      postGroup.add(shaft);
+
+      // Carved geometric Norse bronze-and-wood collar bands
+      for (const bandY of [1.15, h - 0.55]) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.42, 12), carvedBandMat);
+        band.position.y = bandY;
+        postGroup.add(band);
+
+        const trimTop = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.022, 6, 16), brassMat);
+        trimTop.rotation.x = Math.PI / 2;
+        trimTop.position.y = bandY + 0.21;
+        postGroup.add(trimTop);
+      }
+
+      // Swept dragon-knot finial cap
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.55, 6), copperMat);
+      cap.position.y = h + 0.44;
+      postGroup.add(cap);
+
+      shrineGroup.add(postGroup);
+    }
+
+    // Overhead Timber Gable Lintel connecting inner two tall posts
+    const lintelLeft = postPositions[1];
+    const lintelRight = postPositions[2];
+    const lintelMid = lintelLeft.clone().add(lintelRight).multiplyScalar(0.5);
+    const lintelLen = lintelLeft.distanceTo(lintelRight) + 1.4;
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(lintelLen, 0.34, 0.36), darkTimberMat);
+    lintel.position.set(lintelMid.x, lintelMid.y - 0.15, lintelMid.z);
+    lintel.castShadow = true;
+    shrineGroup.add(lintel);
+
+    // Pitched Norse Gable Rafters above lintel
+    for (const side of [-1, 1]) {
+      const rafter = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.22, 0.28), timberMat);
+      rafter.position.set(lintelMid.x + side * 0.85, lintelMid.y + 0.42, lintelMid.z);
+      rafter.rotation.z = -side * 0.48;
+      rafter.castShadow = true;
+      shrineGroup.add(rafter);
+    }
+
+    // Hanging weathered iron brazier ornament under the center lintel
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.85, 6), ironMat);
+    chain.position.set(lintelMid.x, lintelMid.y - 0.72, lintelMid.z);
+    shrineGroup.add(chain);
+    const runeMedallion = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), brassMat);
+    runeMedallion.position.set(lintelMid.x, lintelMid.y - 1.22, lintelMid.z);
+    shrineGroup.add(runeMedallion);
+
+    // =========================================================================
+    // 9. CYBER-SALVAGE TECH RELICS (ROBOT TORSO, CONDUITS, RIPPER ANVIL, LANTERN)
+    // =========================================================================
+    // CUSTOM GLSL SHADER #4: PULSING CYAN-GOLD CYBER-NORSE RUNES
+    const runeUniforms = {
+      uTime: { value: 0 }
+    };
+    const runeMat = new THREE.ShaderMaterial({
+      uniforms: runeUniforms,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform float uTime;
+        varying vec2 vUv;
+
+        // Crisp geometric Norse-circuit rune pattern
+        float runeGlyph(vec2 uv, float idx) {
+          vec2 p = uv * 2.0 - 1.0;
+          float stem = smoothstep(0.14, 0.06, abs(p.x)) * step(abs(p.y), 0.82);
+          float diag1 = smoothstep(0.12, 0.05, abs((p.y - 0.15) - abs(p.x) * 1.15)) * step(abs(p.x), 0.62);
+          float diag2 = smoothstep(0.12, 0.05, abs((p.y + 0.35) + p.x * (mod(idx, 2.0) > 0.5 ? 1.1 : -1.1))) * step(abs(p.x), 0.58);
+          float bar = smoothstep(0.11, 0.04, abs(p.y)) * step(abs(p.x), 0.45) * step(0.5, mod(idx, 3.0));
+          return clamp(stem + diag1 + diag2 + bar, 0.0, 1.0);
+        }
+
+        void main() {
+          float cells = 5.0;
+          float cellIdx = floor(vUv.x * cells);
+          vec2 cellUv = vec2(fract(vUv.x * cells), vUv.y);
+          float g = runeGlyph(cellUv, cellIdx);
+
+          // Border trace circuit line
+          float border = (smoothstep(0.06, 0.02, vUv.y) + smoothstep(0.94, 0.98, vUv.y)) * 0.55;
+          float mask = clamp(g + border, 0.0, 1.0);
+          if (mask < 0.05) discard;
+
+          float pulse = 0.55 + 0.45 * sin(uTime * 2.4 - cellIdx * 0.85);
+          vec3 cyan = vec3(0.28, 0.96, 0.88);
+          vec3 gold = vec3(1.0, 0.76, 0.28);
+          vec3 col = mix(cyan, gold, 0.5 + 0.5 * sin(uTime * 1.1 + cellIdx * 1.4));
+
+          gl_FragColor = vec4(col * (1.2 + pulse * 0.9), mask * (0.55 + pulse * 0.45));
+        }
+      `
+    });
+
+    // 9A. Salvaged-Robot Torso Relic partially reclaimed by moss & frost (left of hearth)
+    const robotGroup = new THREE.Group();
+    robotGroup.position.set(-2.35, 0.05, 0.35);
+    robotGroup.rotation.y = 0.68;
+    robotGroup.rotation.z = -0.14;
+    shrineGroup.add(robotGroup);
+
+    // Embedded base chassis
+    const torsoCore = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.12, 0.62), obsidianMat);
+    torsoCore.position.y = 0.56;
+    torsoCore.castShadow = true;
+    torsoCore.receiveShadow = true;
+    robotGroup.add(torsoCore);
+
+    // Chest armor plate + copper radiator fins
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.58, 0.16), copperMat);
+    chestPlate.position.set(0, 0.72, 0.32);
+    chestPlate.rotation.x = -0.12;
+    robotGroup.add(chestPlate);
+
+    for (let f = 0; f < 4; f++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.14), brassMat);
+      fin.position.set(0, 0.26 + f * 0.09, 0.32);
+      robotGroup.add(fin);
+    }
+
+    // Armored shoulder pauldrons
+    for (const s of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), obsidianMat);
+      pauldron.position.set(s * 0.58, 0.94, 0.02);
+      pauldron.rotation.z = -s * 0.45;
+      pauldron.castShadow = true;
+      robotGroup.add(pauldron);
+
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.028, 6, 16), copperMat);
+      trim.position.set(s * 0.56, 0.88, 0.02);
+      trim.rotation.x = Math.PI * 0.5;
+      robotGroup.add(trim);
+    }
+
+    // Tilted salvaged automaton head with faint pulsing cyan-amber optic visor
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.24, 8), ironMat);
+    neck.position.set(0.02, 1.18, 0.04);
+    robotGroup.add(neck);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.48), obsidianMat);
+    head.position.set(0.04, 1.44, 0.08);
+    head.rotation.set(0.22, -0.18, 0.16);
+    head.castShadow = true;
+    robotGroup.add(head);
+
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0x3ef2df,
+      emissive: new THREE.Color(0x2ce8d5),
+      emissiveIntensity: 2.2,
+      roughness: 0.15
+    });
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.085, 0.06), visorMat);
+    visor.position.set(0.04, 1.46, 0.31);
+    visor.rotation.set(0.22, -0.18, 0.16);
+    robotGroup.add(visor);
+
+    // Moss & frost patches reclaiming the robot relic
+    const mossPatches = [
+      [-0.36, 0.96, 0.22, 0.24],
+      [0.44, 1.08, -0.05, 0.20],
+      [-0.25, 0.22, 0.28, 0.26]
+    ];
+    for (const [mx, my, mz, mr] of mossPatches) {
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(mr, 1), mossMat);
+      m.position.set(mx, my, mz);
+      m.scale.set(1.2, 0.55, 0.9);
+      robotGroup.add(m);
+    }
+    const frostCap = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 6), snowMat);
+    frostCap.position.set(-0.48, 1.15, -0.04);
+    frostCap.scale.set(1.1, 0.38, 0.95);
+    robotGroup.add(frostCap);
+
+    // 9B. Anvil / Ripper Bench with Pulsing Cyan-Gold Rune Glyphs (right of hearth)
+    const benchGroup = new THREE.Group();
+    benchGroup.position.set(2.35, 0.0, 0.42);
+    benchGroup.rotation.y = -0.58;
+    shrineGroup.add(benchGroup);
+
+    const benchBase = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.78, 0.78), darkTimberMat);
+    benchBase.position.y = 0.39;
+    benchBase.castShadow = true;
+    benchBase.receiveShadow = true;
+    benchGroup.add(benchBase);
+
+    const benchTop = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.12, 0.88), obsidianMat);
+    benchTop.position.y = 0.82;
+    benchTop.castShadow = true;
+    benchTop.receiveShadow = true;
+    benchGroup.add(benchTop);
+
+    // Etched glowing rune panels on front & top of Ripper bench
+    const frontRunePlate = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.28), runeMat);
+    frontRunePlate.position.set(0, 0.52, 0.405);
+    benchGroup.add(frontRunePlate);
+
+    const topRunePlate = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.32), runeMat);
+    topRunePlate.rotation.x = -Math.PI / 2;
+    topRunePlate.position.set(0, 0.885, 0.12);
+    benchGroup.add(topRunePlate);
+
+    // Forged Iron Anvil mounted on the bench
+    const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.34), ironMat);
+    anvilBase.position.set(-0.22, 0.99, -0.06);
+    anvilBase.castShadow = true;
+    benchGroup.add(anvilBase);
+
+    const anvilTop = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.36), ironMat);
+    anvilTop.position.set(-0.20, 1.18, -0.06);
+    anvilTop.castShadow = true;
+    benchGroup.add(anvilTop);
+
+    const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.44, 6), ironMat);
+    anvilHorn.rotation.z = -Math.PI / 2;
+    anvilHorn.position.set(0.36, 1.19, -0.06);
+    benchGroup.add(anvilHorn);
+
+    // Salvaged brass energy coil cylinder on bench corner
+    const coilCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.46, 12), copperMat);
+    coilCyl.position.set(0.55, 1.11, -0.18);
+    benchGroup.add(coilCyl);
+    for (let r = 0; r < 3; r++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.022, 6, 16), visorMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0.55, 0.96 + r * 0.14, -0.18);
+      benchGroup.add(ring);
+    }
+
+    // 9C. Coiled Brass Energy Conduits snaking across the flagstones
+    const conduitCurve1 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.95, 0.36, 0.55),
+      new THREE.Vector3(-1.35, 0.06, 1.25),
+      new THREE.Vector3(-0.35, 0.06, 1.62),
+      new THREE.Vector3(0.85, 0.06, 1.55),
+      new THREE.Vector3(1.85, 0.32, 0.85)
+    ]);
+    const conduit1 = new THREE.Mesh(new THREE.TubeGeometry(conduitCurve1, 36, 0.055, 8, false), brassMat);
+    conduit1.castShadow = true;
+    shrineGroup.add(conduit1);
+
+    const conduitCurve2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-2.15, 0.25, 0.10),
+      new THREE.Vector3(-1.62, 0.06, -0.95),
+      new THREE.Vector3(-0.95, 0.08, -1.55),
+      new THREE.Vector3(0.95, 0.08, -1.55),
+      new THREE.Vector3(2.15, 0.42, 0.05)
+    ]);
+    const conduit2 = new THREE.Mesh(new THREE.TubeGeometry(conduitCurve2, 36, 0.045, 8, false), copperMat);
+    conduit2.castShadow = true;
+    shrineGroup.add(conduit2);
+
+    // 9D. Warm Amber Glass Relic Lantern on Copper Pedestal (front-right of hearth)
+    const relicLanternGroup = new THREE.Group();
+    relicLanternGroup.position.set(1.55, 0.0, 1.65);
+    shrineGroup.add(relicLanternGroup);
+
+    const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.62, 6), obsidianMat);
+    pedBase.position.y = 0.31;
+    pedBase.castShadow = true;
+    relicLanternGroup.add(pedBase);
+
+    const amberCoreMat = new THREE.MeshStandardMaterial({
+      color: 0xffb347,
+      emissive: new THREE.Color(0xff9224),
+      emissiveIntensity: 3.4,
+      roughness: 0.12,
+      metalness: 0.05
+    });
+    const lanternGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.38, 8), amberCoreMat);
+    lanternGlass.position.y = 0.84;
+    relicLanternGroup.add(lanternGlass);
+
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.22, 6), copperMat);
+    lanternCap.position.y = 1.12;
+    relicLanternGroup.add(lanternCap);
+
+    for (let b = 0; b < 4; b++) {
+      const a = (b / 4) * Math.PI * 2;
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 6), copperMat);
+      bar.position.set(Math.cos(a) * 0.16, 0.84, Math.sin(a) * 0.16);
+      relicLanternGroup.add(bar);
+    }
+
+    // =========================================================================
+    // 10. WEATHERED WOODEN JETTY & AMBER DOCK LANTERN
+    // =========================================================================
+    const jettyGroup = new THREE.Group();
+    jettyGroup.position.set(1.65, 0.0, 4.1);
+    scene.add(jettyGroup);
+
+    const jettyLength = 6.2;
+    const jettyWidth = 2.15;
+    const deckY = 0.72;
+
+    // Pilings driven into seabed
+    const pilingZ = [0.4, 2.2, 4.0, 5.8];
+    for (const pz of pilingZ) {
+      for (const side of [-1, 1]) {
+        const px = side * (jettyWidth * 0.48);
+        const h = pz > 5.5 && side === 1 ? 3.55 : 2.95 + (rng() - 0.5) * 0.22;
+        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, h, 8), darkTimberMat);
+        piling.position.set(px, h * 0.5 - 1.75, pz);
+        piling.castShadow = true;
+        piling.receiveShadow = true;
+        jettyGroup.add(piling);
+      }
+    }
+
+    // Longitudinal stringers
+    for (const sx of [-0.75, 0.0, 0.75]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, jettyLength), darkTimberMat);
+      beam.position.set(sx, deckY - 0.12, jettyLength * 0.5);
+      jettyGroup.add(beam);
+    }
+
+    // Individual weathered deck planks
+    const plankCount = 22;
+    for (let i = 0; i < plankCount; i++) {
+      const pz = 0.18 + (i / plankCount) * jettyLength;
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(jettyWidth + (rng() - 0.5) * 0.12, 0.08, 0.23),
+        timberMat
+      );
+      plank.position.set((rng() - 0.5) * 0.05, deckY + (rng() - 0.5) * 0.015, pz);
+      plank.rotation.y = (rng() - 0.5) * 0.025;
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      jettyGroup.add(plank);
+    }
+
+    // Curved iron davit & hanging Amber Dock Lantern at jetty end (world ~2.35, 2.38, 9.85)
+    const davitArm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 0.07), ironMat);
+    davitArm.position.set(0.76, 2.66, 5.78);
+    davitArm.rotation.z = 0.18;
+    jettyGroup.add(davitArm);
+
+    const dockLanternCore = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.10, 0.30, 8), amberCoreMat);
+    dockLanternCore.position.set(0.70, 2.38, 5.75);
+    jettyGroup.add(dockLanternCore);
+
+    const dockLanternRoof = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.18, 6), ironMat);
+    dockLanternRoof.position.set(0.70, 2.60, 5.75);
+    jettyGroup.add(dockLanternRoof);
+
+    // =========================================================================
+    // 11. MOORED VIKING DRAGON-PROW LONGSHIP (CLINKER HULL, SHIELDS, DRAGON, SAIL)
+    // =========================================================================
+    const shipGroup = new THREE.Group();
+    const shipBasePos = new THREE.Vector3(-1.8, 0.08, 8.2);
+    const shipBaseYaw = 0.44;
+    shipGroup.position.copy(shipBasePos);
+    shipGroup.rotation.y = shipBaseYaw;
+    scene.add(shipGroup);
+
+    const shipHullMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      bumpMap: woodTex,
+      bumpScale: 0.06,
+      color: 0x6b462c,
+      roughness: 0.78,
+      metalness: 0.08,
+      side: THREE.DoubleSide
+    });
+
+    // Parametric Viking hull half-beam & sheer curve
+    function hullHalfBeam(u, v) {
+      // u in [-1, 1] stern to bow; v in [0, 1] keel to gunwale
+      const taper = Math.pow(Math.max(0.0001, 1.0 - u * u), 0.72);
+      const flare = 0.22 + 0.78 * Math.pow(v, 0.62);
+      return 1.28 * taper * flare;
+    }
+    function hullHeight(u, v) {
+      const sheer = 0.48 * Math.pow(Math.abs(u), 2.3);
+      return -0.34 + v * (1.02 + sheer) + sheer * 0.45;
+    }
+
+    // Build 7 overlapping clinker strakes per side (authentic Viking lapstrake profile!)
+    const strakes = 7;
+    const uSegs = 28;
+    const shipHalfLen = 4.65;
+
+    for (const side of [-1, 1]) {
+      for (let s = 0; s < strakes; s++) {
+        const v0 = s / strakes;
+        const v1 = (s + 1) / strakes;
+        const geo = new THREE.BufferGeometry();
+        const verts = [];
+        const uvs = [];
+        const indices = [];
+
+        for (let i = 0; i <= uSegs; i++) {
+          const t = i / uSegs;
+          const u = t * 2 - 1;
+          const z = u * shipHalfLen;
+
+          const x0 = side * (hullHalfBeam(u, v0) + s * 0.014);
+          const y0 = hullHeight(u, v0);
+          const x1 = side * (hullHalfBeam(u, v1) + (s + 1) * 0.022);
+          const y1 = hullHeight(u, v1);
+
+          verts.push(x0, y0, z, x1, y1, z);
+          uvs.push(t * 4, 0, t * 4, 1);
+
+          if (i < uSegs) {
+            const base = i * 2;
+            if (side === 1) {
+              indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+            } else {
+              indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+            }
+          }
+        }
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        const strakeMesh = new THREE.Mesh(geo, shipHullMat);
+        strakeMesh.castShadow = true;
+        strakeMesh.receiveShadow = true;
+        shipGroup.add(strakeMesh);
+      }
+    }
+
+    // Keel, Sweeping Stempost (bow) & Sternpost (tail)
+    const keelCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 2.35, -5.05),  // curling tail tip
+      new THREE.Vector3(0, 1.55, -5.25),
+      new THREE.Vector3(0, 0.55, -4.65),
+      new THREE.Vector3(0, -0.34, -2.5),
+      new THREE.Vector3(0, -0.36, 0.0),
+      new THREE.Vector3(0, -0.34, 2.5),
+      new THREE.Vector3(0, 0.62, 4.68),
+      new THREE.Vector3(0, 1.92, 5.22),
+      new THREE.Vector3(0, 2.95, 5.05)    // dragon neck crest
+    ]);
+    const keelMesh = new THREE.Mesh(new THREE.TubeGeometry(keelCurve, 56, 0.11, 8, false), darkTimberMat);
+    keelMesh.castShadow = true;
+    shipGroup.add(keelMesh);
+
+    // Interior ribs, deck floorboards & rowing thwarts
+    for (let r = -3; r <= 3; r++) {
+      const z = r * 0.98;
+      const u = z / shipHalfLen;
+      const halfB = hullHalfBeam(u, 0.72);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(halfB * 1.85, 0.07, 0.24), timberMat);
+      bench.position.set(0, 0.42, z);
+      bench.receiveShadow = true;
+      shipGroup.add(bench);
+    }
+    const deckFloor = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 6.2), darkTimberMat);
+    deckFloor.position.set(0, 0.05, 0);
+    shipGroup.add(deckFloor);
+
+    // Carved Dragon Figurehead at Bow (z ~ +5.05, y ~ 2.95)
+    const dragonGroup = new THREE.Group();
+    dragonGroup.position.set(0, 2.96, 5.06);
+    dragonGroup.rotation.x = 0.14;
+    shipGroup.add(dragonGroup);
+
+    const headMain = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.58), darkTimberMat);
+    headMain.position.set(0, 0.04, 0.16);
+    dragonGroup.add(headMain);
+
+    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.54, 6), darkTimberMat);
+    snout.rotation.x = Math.PI * 0.5;
+    snout.position.set(0, 0.06, 0.62);
+    dragonGroup.add(snout);
+
+    const lowerJaw = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.48), darkTimberMat);
+    lowerJaw.position.set(0, -0.14, 0.44);
+    lowerJaw.rotation.x = 0.28;
+    dragonGroup.add(lowerJaw);
+
+    // Swept dragon horns & carved gold-inlay eyes
+    for (const s of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.64, 6), brassMat);
+      horn.position.set(s * 0.15, 0.32, -0.14);
+      horn.rotation.set(-0.68, 0, -s * 0.32);
+      dragonGroup.add(horn);
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), amberCoreMat);
+      eye.position.set(s * 0.16, 0.11, 0.30);
+      dragonGroup.add(eye);
+    }
+
+    // Ornate curling dragon tail spiral at stern
+    const tailSpiral = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.075, 8, 18, Math.PI * 1.55), darkTimberMat);
+    tailSpiral.position.set(0, 2.32, -4.92);
+    tailSpiral.rotation.y = Math.PI / 2;
+    shipGroup.add(tailSpiral);
+
+    // Round Painted Viking Shields along both gunwales (7 per side)
+    const shieldGeo = new THREE.CylinderGeometry(0.41, 0.41, 0.05, 18);
+    shieldGeo.rotateZ(Math.PI / 2);
+    const bossGeo = new THREE.SphereGeometry(0.10, 8, 6);
+
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 7; i++) {
+        const u = -0.62 + (i / 6) * 1.24;
+        const z = u * shipHalfLen;
+        const x = side * (hullHalfBeam(u, 1.0) + 0.18);
+        const y = hullHeight(u, 0.96);
+
+        const sMat = new THREE.MeshStandardMaterial({
+          map: shieldTextures[(i + (side > 0 ? 0 : 2)) % 4],
+          roughness: 0.68,
+          metalness: 0.12
+        });
+        const shield = new THREE.Mesh(shieldGeo, sMat);
+        shield.position.set(x, y, z);
+        shield.rotation.y = side * (-u * 0.24);
+        shield.castShadow = true;
+        shipGroup.add(shield);
+
+        const boss = new THREE.Mesh(bossGeo, ironMat);
+        boss.position.set(x + side * 0.04, y, z);
+        shipGroup.add(boss);
+      }
+    }
+
+    // Tall Pine Mast, Yardarm, Furled Striped Sail & Rigging Ropes
+    const mastHeight = 5.45;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.125, mastHeight, 10), timberMat);
+    mast.position.set(0, mastHeight * 0.5 + 0.05, 0.15);
+    mast.castShadow = true;
+    shipGroup.add(mast);
+
+    // Yardarm angled slightly for dramatic silhouette
+    const yardGroup = new THREE.Group();
+    yardGroup.position.set(0, 4.35, 0.15);
+    yardGroup.rotation.y = 0.22;
+    shipGroup.add(yardGroup);
+
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 3.85, 8), timberMat);
+    yard.rotation.z = Math.PI / 2;
+    yard.castShadow = true;
+    yardGroup.add(yard);
+
+    // Furled woven wool sail lashed along the yardarm
+    const sailMat = new THREE.MeshStandardMaterial({
+      color: 0xcab89c,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    const sailStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x7a231d,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    for (let b = -3; b <= 3; b++) {
+      const bulge = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.15, 0.48, 10),
+        Math.abs(b) % 2 === 0 ? sailMat : sailStripeMat
+      );
+      bulge.rotation.z = Math.PI / 2;
+      bulge.position.set(b * 0.48, -0.11, 0.04);
+      bulge.scale.set(1.0, 1.0, 1.15);
+      yardGroup.add(bulge);
+    }
+
+    // Rigging stays & shrouds
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0x6e5b44, roughness: 0.95 });
+    function addRope(pA, pB, radius = 0.014, sag = 0.0) {
+      const mid = pA.clone().add(pB).multiplyScalar(0.5);
+      mid.y -= sag;
+      const curve = new THREE.CatmullRomCurve3([pA, mid, pB]);
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, radius, 5, false), ropeMat);
+      shipGroup.add(mesh);
+    }
+    const mastTop = new THREE.Vector3(0, 5.25, 0.15);
+    addRope(mastTop, new THREE.Vector3(0, 1.25, 4.72), 0.016, 0.12);   // forestay
+    addRope(mastTop, new THREE.Vector3(0, 1.15, -4.65), 0.016, 0.15);  // backstay
+    addRope(mastTop, new THREE.Vector3(-1.22, 0.72, -0.35), 0.014, 0.05);
+    addRope(mastTop, new THREE.Vector3(1.22, 0.72, -0.35), 0.014, 0.05);
+    addRope(mastTop, new THREE.Vector3(-1.18, 0.74, 0.65), 0.014, 0.05);
+    addRope(mastTop, new THREE.Vector3(1.18, 0.74, 0.65), 0.014, 0.05);
+
+    // Mooring rope connecting jetty bollard to longship bow
+    const moorCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.66, 1.02, 9.75),
+      new THREE.Vector3(0.20, 0.56, 10.65),
+      new THREE.Vector3(-0.32, 0.98, 11.72)
+    ]);
+    const moorRope = new THREE.Mesh(new THREE.TubeGeometry(moorCurve, 16, 0.026, 6, false), ropeMat);
+    scene.add(moorRope);
+
+    // =========================================================================
+    // 12. CUSTOM GLSL SHADER #5: DETERMINISTIC SNOW FLURRIES & RISING HEARTH SPARKS
+    // =========================================================================
+    // 12A. Sparse Drifting Snow Flurries (100% deterministic from uTime)
+    const snowCount = 420;
+    const snowGeo = new THREE.BufferGeometry();
+    const snowSeeds = new Float32Array(snowCount * 3);
+    const snowPos = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (rng() - 0.5) * 38.0;
+      snowPos[i * 3 + 1] = rng() * 18.0;
+      snowPos[i * 3 + 2] = (rng() - 0.5) * 34.0 + 2.0;
+      snowSeeds[i * 3] = rng() * 6.283;
+      snowSeeds[i * 3 + 1] = 0.55 + rng() * 0.95; // fall speed
+      snowSeeds[i * 3 + 2] = 2.4 + rng() * 3.8;   // point size
+    }
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    snowGeo.setAttribute('aSeed', new THREE.BufferAttribute(snowSeeds, 3));
+
+    const snowUniforms = {
+      uTime: { value: 0 },
+      uPixelRatio: { value: renderer.getPixelRatio() }
+    };
+    const snowParticleMat = new THREE.ShaderMaterial({
+      uniforms: snowUniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying float vAlpha;
+        void main() {
+          vec3 p = position;
+          float phase = aSeed.x;
+          float spd = aSeed.y;
+          p.y = mod(p.y - uTime * spd * 1.15, 18.0);
+          p.x += sin(uTime * 0.65 + phase + p.y * 0.35) * 0.85 + uTime * 0.35;
+          p.x = mod(p.x + 19.0, 38.0) - 19.0;
+          p.z += cos(uTime * 0.55 + phase * 1.3) * 0.55;
+
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = aSeed.z * uPixelRatio * (14.0 / max(-mv.z, 1.0));
+          vAlpha = smoothstep(0.0, 1.5, p.y) * smoothstep(18.0, 15.0, p.y) * 0.62;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          float soft = smoothstep(0.5, 0.08, d);
+          if (soft < 0.02) discard;
+          gl_FragColor = vec4(0.84, 0.92, 0.98, soft * vAlpha);
+        }
+      `
+    });
+    const snowPoints = new THREE.Points(snowGeo, snowParticleMat);
+    scene.add(snowPoints);
+
+    // 12B. Warm Rising Hearth Sparks (elongated soft embers, 100% deterministic from uTime)
+    const sparkCount = 95;
+    const sparkGeo = new THREE.BufferGeometry();
+    const sparkPos = new Float32Array(sparkCount * 3);
+    const sparkSeed = new Float32Array(sparkCount * 3);
+    for (let i = 0; i < sparkCount; i++) {
+      const ang = rng() * Math.PI * 2;
+      const rad = rng() * 0.72;
+      sparkPos[i * 3] = hearthPos.x + Math.cos(ang) * rad;
+      sparkPos[i * 3 + 1] = hearthPos.y + 0.35;
+      sparkPos[i * 3 + 2] = hearthPos.z + Math.sin(ang) * rad;
+      sparkSeed[i * 3] = rng();                // lifecycle offset
+      sparkSeed[i * 3 + 1] = 2.6 + rng() * 2.8; // lifetime seconds
+      sparkSeed[i * 3 + 2] = rng() * 6.283;    // swirl angle
+    }
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+    sparkGeo.setAttribute('aSeed', new THREE.BufferAttribute(sparkSeed, 3));
+
+    const sparkUniforms = {
+      uTime: { value: 0 },
+      uPixelRatio: { value: renderer.getPixelRatio() }
+    };
+    const sparkMat = new THREE.ShaderMaterial({
+      uniforms: sparkUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying float vLife;
+        void main() {
+          float life = fract(aSeed.x + uTime / aSeed.y);
+          vLife = life;
+          vec3 p = position;
+          float ang = aSeed.z + life * 3.8;
+          p.y += life * 6.2;
+          p.x += sin(ang) * (0.25 + life * 0.95) + life * 0.55;
+          p.z += cos(ang) * (0.25 + life * 0.85);
+
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float sz = mix(5.8, 1.8, life);
+          gl_PointSize = sz * uPixelRatio * (10.0 / max(-mv.z, 1.0));
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying float vLife;
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          // Slightly elongated vertical ember streak
+          uv.x *= 1.85;
+          float d = length(uv);
+          float glow = smoothstep(0.5, 0.04, d);
+          if (glow < 0.02) discard;
+          vec3 col = mix(vec3(1.0, 0.86, 0.42), vec3(1.0, 0.32, 0.06), vLife);
+          float fade = smoothstep(0.0, 0.12, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife));
+          gl_FragColor = vec4(col * 1.8, glow * fade);
+        }
+      `
+    });
+    const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+    scene.add(sparkPoints);
+
+    // =========================================================================
+    // 13. CINEMATIC 16-SECOND CAMERA ARC & INTERACTIVE PRESETS
+    // =========================================================================
+    // Beat 1 (0-5s): Low fjord water glide past bobbing dragon-prow longship
+    // Beat 2 (5-10.5s): Up the jetty to the blazing cyber-Norse hearth & salvaged-robot relic
+    // Beat 3 (10.5-16s): Hero upward crane framing the entire glowing cove under the aurora sky
+    const demoCamCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-6.4, 1.85, 14.9),
+      new THREE.Vector3(-4.2, 2.15, 11.4),
+      new THREE.Vector3(1.8, 2.55, 11.2),
+      new THREE.Vector3(4.5, 3.15, 5.6),
+      new THREE.Vector3(3.7, 3.45, 0.8),
+      new THREE.Vector3(-1.4, 3.55, 2.1),
+      new THREE.Vector3(-4.6, 3.75, 1.8),
+      new THREE.Vector3(-6.4, 6.1, 8.2),
+      new THREE.Vector3(0.8, 8.6, 16.8)
+    ], false, 'centripetal', 0.5);
+
+    const demoLookCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.6, 1.65, 8.2),
+      new THREE.Vector3(-1.2, 2.05, 7.4),
+      new THREE.Vector3(0.4, 2.15, 4.6),
+      new THREE.Vector3(0.9, 2.75, -0.5),
+      new THREE.Vector3(0.2, 2.85, -1.8),
+      new THREE.Vector3(-1.2, 2.95, -1.8),
+      new THREE.Vector3(0.0, 3.10, -2.0),
+      new THREE.Vector3(0.0, 3.85, -3.2),
+      new THREE.Vector3(0.0, 5.4, -7.5)
+    ], false, 'centripetal', 0.5);
+
+    const CAMERA_PRESETS = [
+      { pos: new THREE.Vector3(1.2, 8.2, 16.8), target: new THREE.Vector3(0.0, 3.6, -2.0) },   // 1 Overview
+      { pos: new THREE.Vector3(-2.6, 3.7, 2.3), target: new THREE.Vector3(0.2, 2.85, -1.9) },  // 2 Hearth Shrine
+      { pos: new THREE.Vector3(-5.8, 2.4, 12.8), target: new THREE.Vector3(-1.4, 1.8, 8.0) },  // 3 Longship
+      { pos: new THREE.Vector3(-1.8, 3.2, 17.5), target: new THREE.Vector3(0.0, 7.6, -12.0) }  // 4 Aurora Rise
+    ];
+
+    let autoOrbit = true;
+    let activePreset = -1;
+    let transitionProgress = 1.0;
+    const transStartPos = new THREE.Vector3();
+    const transStartTarget = new THREE.Vector3();
+    const transEndPos = new THREE.Vector3();
+    const transEndTarget = new THREE.Vector3();
+
+    function applyResponsiveFov() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const aspect = w / Math.max(h, 1);
+      // Clean framing in BOTH 16:9 (fov ~44) and 9:16 portrait (fov ~60)
+      camera.fov = aspect < 1.0 ? 59 : (aspect < 1.35 ? 50 : 44);
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    }
+
+    function applyLightingMode(idx) {
+      currentLightingIdx = idx % LIGHTING_MODES.length;
+      const m = LIGHTING_MODES[currentLightingIdx];
+      scene.fog.color.copy(m.fogColor);
+      scene.fog.density = m.fogDensity;
+      hemiLight.color.copy(m.hemiSky);
+      hemiLight.groundColor.copy(m.hemiGround);
+      hemiLight.intensity = m.hemiInt;
+      moonLight.color.copy(m.moonColor);
+      moonLight.intensity = m.moonInt;
+      auroraFill.intensity = m.auroraFillInt;
+      renderer.toneMappingExposure = m.exposure;
+
+      skyUniforms.uZenith.value.copy(m.skyZenith);
+      skyUniforms.uHorizon.value.copy(m.skyHorizon);
+      skyUniforms.uHorizonGlow.value.copy(m.horizonGlow);
+      skyUniforms.uAuroraInt.value = m.auroraInt;
+
+      waterUniforms.uFogColor.value.copy(m.fogColor);
+      waterUniforms.uFogDensity.value = m.fogDensity;
+      waterUniforms.uSkyHorizon.value.copy(m.skyHorizon);
+      waterUniforms.uSkyZenith.value.copy(m.skyZenith);
+      waterUniforms.uAuroraInt.value = m.auroraInt;
+      waterUniforms.uWaveAmp.value = m.waveAmp;
+
+      const btn = document.getElementById('btn-lighting');
+      if (btn) btn.textContent = `Lighting: ${m.name}`;
+    }
+
+    // =========================================================================
+    // 14. DETERMINISTIC WORLD UPDATE (SINGLE SOURCE OF TRUTH FOR LIVE + CAPTURE)
+    // =========================================================================
+    const tmpCamPos = new THREE.Vector3();
+    const tmpLookPos = new THREE.Vector3();
+
+    function updateWorldAtTime(sec, driveCamera) {
+      // Update all shader clocks
+      skyUniforms.uTime.value = sec;
+      waterUniforms.uTime.value = sec;
+      flameUniforms.uTime.value = sec;
+      runeUniforms.uTime.value = sec;
+      snowUniforms.uTime.value = sec;
+      sparkUniforms.uTime.value = sec;
+
+      // Natural deterministic hearth firelight flicker
+      const flicker =
+        1.0 +
+        Math.sin(sec * 7.4) * 0.08 +
+        Math.sin(sec * 13.7 + 1.2) * 0.05 +
+        Math.cos(sec * 21.3) * 0.03;
+      hearthLight.intensity = 26.0 * flicker;
+      hearthLight.position.x = hearthPos.x + Math.sin(sec * 6.1) * 0.06;
+      hearthLight.position.z = hearthPos.z + Math.cos(sec * 5.3) * 0.06;
+      hearthFill.intensity = 8.5 * flicker;
+      emberMat.emissiveIntensity = 2.15 + Math.sin(sec * 4.2) * 0.35;
+      waterUniforms.uHearthPower.value = flicker;
+
+      // Subtle dock & relic lantern warm pulse
+      dockLight.intensity = 12.0 * (0.95 + 0.05 * Math.sin(sec * 5.5 + 0.8));
+      relicLanternLight.intensity = 5.2 * (0.94 + 0.06 * Math.cos(sec * 4.6));
+      runeLight.intensity = 2.8 + 0.9 * Math.sin(sec * 2.4);
+      visorMat.emissiveIntensity = 1.8 + 0.7 * Math.sin(sec * 2.1);
+
+      // Gentle medallion sway under shrine lintel
+      runeMedallion.rotation.y = sec * 0.55;
+      runeMedallion.position.x = lintelMid.x + Math.sin(sec * 1.1) * 0.03;
+
+      // Longship wave-coupled bobbing, pitching & rolling
+      const waveAmp = waterUniforms.uWaveAmp.value;
+      const heave = (Math.sin(sec * 1.32) * 0.11 + Math.cos(sec * 2.05 + 0.7) * 0.045) * waveAmp;
+      const pitch = (Math.sin(sec * 1.18 + 0.4) * 0.036 + Math.cos(sec * 1.95) * 0.014) * waveAmp;
+      const roll = (Math.cos(sec * 1.45 + 1.1) * 0.052 + Math.sin(sec * 2.3) * 0.016) * waveAmp;
+      shipGroup.position.y = shipBasePos.y + heave;
+      shipGroup.rotation.x = pitch;
+      shipGroup.rotation.z = roll;
+      shipGroup.rotation.y = shipBaseYaw + Math.sin(sec * 0.52) * 0.022;
+
+      if (driveCamera) {
+        const u = Math.max(0, Math.min(1, (sec % 16.0) / 16.0));
+        // Ease ends slightly for seamless cinematic motion
+        const eased = u < 0.04 ? smoothstep(0, 0.04, u) * 0.04 : u;
+        demoCamCurve.getPointAt(eased, tmpCamPos);
+        demoLookCurve.getPointAt(eased, tmpLookPos);
+        camera.position.copy(tmpCamPos);
+        camera.lookAt(tmpLookPos);
+        controls.target.copy(tmpLookPos);
+      }
+    }
+
+    // =========================================================================
+    // 15. HUD INTERACTION & RESIZE HANDLING
+    // =========================================================================
+    const presetButtons = Array.from(document.querySelectorAll('[data-cam]'));
+    const btnOrbit = document.getElementById('btn-orbit');
+    const btnLighting = document.getElementById('btn-lighting');
+
+    function updateHudState() {
+      presetButtons.forEach((b, i) => {
+        b.classList.toggle('active', !autoOrbit && activePreset === i);
+      });
+      if (btnOrbit) {
+        btnOrbit.textContent = autoOrbit ? 'Orbit: On' : 'Orbit: Off';
+        btnOrbit.classList.toggle('active-cyan', autoOrbit);
+      }
+    }
+
+    presetButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.cam);
+        autoOrbit = false;
+        activePreset = idx;
+        transStartPos.copy(camera.position);
+        transStartTarget.copy(controls.target);
+        transEndPos.copy(CAMERA_PRESETS[idx].pos);
+        transEndTarget.copy(CAMERA_PRESETS[idx].target);
+        transitionProgress = 0.0;
+        updateHudState();
+      });
+    });
+
+    if (btnLighting) {
+      btnLighting.addEventListener('click', () => {
+        applyLightingMode(currentLightingIdx + 1);
+      });
+    }
+
+    if (btnOrbit) {
+      btnOrbit.addEventListener('click', () => {
+        autoOrbit = !autoOrbit;
+        if (autoOrbit) {
+          activePreset = -1;
+          transitionProgress = 1.0;
+        }
+        updateHudState();
+      });
+    }
+
+    controls.addEventListener('start', () => {
+      if (autoOrbit) {
+        autoOrbit = false;
+        activePreset = -1;
+        updateHudState();
+      }
+      transitionProgress = 1.0;
+    });
+
+    function onResize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      applyResponsiveFov();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(w, h);
+      snowUniforms.uPixelRatio.value = renderer.getPixelRatio();
+      sparkUniforms.uPixelRatio.value = renderer.getPixelRatio();
+      if (IS_CAPTURE) {
+        composer.render();
+      }
+    }
+    window.addEventListener('resize', onResize);
+
+    // =========================================================================
+    // 16. MANDATORY DETERMINISTIC CAPTURE HOOK & MAIN LOOP
+    // =========================================================================
+    let captureManualMode = false;
+
+    window.__setDemoTime = function (sec) {
+      captureManualMode = true;
+      const clamped = Math.max(0.0, Math.min(16.0, Number(sec) || 0.0));
+      // Handle exact 16.0s cleanly without wrapping back to 0.0
+      const u = clamped >= 16.0 ? 1.0 : clamped / 16.0;
+      updateWorldAtTime(clamped, false);
+      demoCamCurve.getPointAt(u, tmpCamPos);
+      demoLookCurve.getPointAt(u, tmpLookPos);
+      camera.position.copy(tmpCamPos);
+      camera.lookAt(tmpLookPos);
+      controls.target.copy(tmpLookPos);
+      composer.render();
+    };
+
+    applyResponsiveFov();
+    applyLightingMode(0);
+    updateHudState();
+
+    // Render crisp frame 0 immediately
+    window.__setDemoTime(0.0);
+    if (!IS_CAPTURE) {
+      captureManualMode = false;
+    }
+
+    let lastNow = performance.now();
+    let elapsed = 0.0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (IS_CAPTURE && captureManualMode) return;
+
+      const dt = Math.min((now - lastNow) / 1000, 0.1);
+      lastNow = now;
+      elapsed += dt;
+
+      if (!autoOrbit && transitionProgress < 1.0) {
+        transitionProgress = Math.min(1.0, transitionProgress + dt * 1.15);
+        const k = smoothstep(0, 1, transitionProgress);
+        camera.position.lerpVectors(transStartPos, transEndPos, k);
+        controls.target.lerpVectors(transStartTarget, transEndTarget, k);
+      }
+
+      updateWorldAtTime(elapsed, autoOrbit);
+      if (!autoOrbit) {
+        controls.update();
+      }
+      composer.render();
+    }
+
+    if (!IS_CAPTURE) {
+      requestAnimationFrame(animate);
+    }
+  </script>
+</body>
+</html>

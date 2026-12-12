@@ -1,0 +1,158 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dawnstead • The Ember Anchorage</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#060f20;color:#f9ebcc;font:12px system-ui}canvas{display:block;touch-action:none}header,nav{position:fixed;z-index:2}header{top:5vh;left:4vw;text-shadow:0 2px 12px #000;pointer-events:none}h1{font:normal clamp(22px,3vw,48px) Georgia;letter-spacing:.24em;margin:0 0 9px}small{letter-spacing:.34em;color:#9ddbd3}nav{bottom:4vh;left:50%;transform:translateX(-50%);background:#061421c9;backdrop-filter:blur(15px);border:1px solid #cfefff33;padding:6px;border-radius:32px;display:flex;width:max-content;max-width:96vw;justify-content:center;flex-wrap:wrap}button{border:none;border-radius:22px;background:none;color:#d8e6ea;padding:11px 15px;cursor:pointer;font:inherit;letter-spacing:.05em}button:hover,button.on{color:#ffd696;background:#efc28822}button i{font-style:normal;color:#86d9c6;margin-right:6px}@media(max-width:760px){button{padding:9px;font-size:11px}nav{max-width:min(96vw,345px)}}.clean header,.clean nav{display:none}</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.169.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.169.0/examples/jsm/"}}</script></head><body>
+<header><h1>DAWNSTEAD</h1><small>ᛟ &nbsp; THE EMBER ANCHORAGE</small></header><nav><button><i>1</i>Overview</button><button><i>2</i>Hearth Shrine</button><button><i>3</i>Longship</button><button><i>4</i>Aurora Rise</button><button>◐ Twilight</button><button class="on">↻ Orbit</button></nav>
+<script type="module">
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+import {FXAAShader} from 'three/addons/shaders/FXAAShader.js';
+const capture=new URLSearchParams(location.search).get('capture')==='1';document.body.classList.toggle('clean',capture);
+const V=(...v)=>new T.Vector3(...v),C=c=>new T.Color(c),{sin,cos,PI,pow,abs,max,min}=Math,tau=2*PI;
+let seed=731;function r(a=0,b=1){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return a+(b-a)*seed/4294967296}
+const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});document.body.append(renderer.domElement);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.09;
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(52,1,.055,320),mirror=cam.clone(),controls=new OrbitControls(cam,renderer.domElement);controls.enableDamping=false;controls.enabled=!capture;controls.minDistance=1.3;controls.maxDistance=45;controls.maxPolarAngle=1.54;
+const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,cam));composer.addPass(new UnrealBloomPass(new T.Vector2(1,1),.36,.55,.88));composer.addPass(new OutputPass());
+const aa=new ShaderPass(FXAAShader);composer.addPass(aa);
+const rt=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType}),clock={value:0},weather={value:0};scene.fog=new T.FogExp2(0x506a87,.018);
+function add(o,x=0,y=0,z=0,parent=scene){parent.add(o);o.position.set(x,y,z);return o}
+const hemi=add(new T.HemisphereLight(0xb4ccff,0x715579,1.32)),moon=add(new T.DirectionalLight(0x9bdcff,2.05),-7,10,-9);
+const flameLight=add(new T.PointLight(0xff7025,48,10,1.75),-3,2.38,.55);flameLight.castShadow=true;flameLight.shadow.mapSize.set(512,512);flameLight.shadow.camera.near=.13;flameLight.shadow.normalBias=.022;flameLight.shadow.bias=-.0009;
+// Seamless mineral and heartwood albedo, sampled on dominant-axis projections.
+function surface(wood){const n=256,data=new Uint8Array(n*n*4),grid=Float32Array.from({length:n*n},()=>r());function field(x,y,k){let u=x*k/n,v=y*k/n,i=Math.floor(u),j=Math.floor(v),f=u-i,g=v-j;const h=(a,b)=>grid[(a%k)+n*(b%k)];return (1-g)*((1-f)*h(i,j)+f*h(i+1,j))+g*((1-f)*h(i,j+1)+f*h(i+1,j+1))}
+for(let i=0;i<n*n;i++){let x=i%n,y=i>>8,m=field(x,y,4),a=m*.35+field(x,y,16)*.25+field(x,y,64)*.24+r()*.16;if(wood)a=.51*a+.27+.16*sin(x*.49+18*m+4*field(x,y,8))+.07*sin(x*1.79+m*44);let v=min(255,89+202*a);data.set([v,v,v,255],4*i)}const tex=new T.DataTexture(data,n,n);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;return tex}
+const mineral=surface(false),grain=surface(true),mats={};for(const k of ['rock','wood','metal','wild','cloth','ice'])mats[k]=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide,map:k==='wood'?grain:mineral,roughness:k==='metal'?.45:.88,metalness:k==='metal'?.36:0});
+for(const k of ['hot','rune'])mats[k]=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});mats.hot.color.setScalar(5);
+// Compile ornament and structural geometry into a few static batches per moving body.
+const ship=add(new T.Group(),4.75,0,1);let root=scene,buf={};function flush(){for(const [k,b] of Object.entries(buf)){let g=new T.BufferGeometry();for(let [a,d,s] of [['position',b.p,3],['color',b.c,3],['uv',b.u,2]])g.setAttribute(a,new T.Float32BufferAttribute(d,s));g.computeVertexNormals();let o=add(new T.Mesh(g,mats[k]),0,0,0,root);o.castShadow=o.receiveShadow=!['hot','rune','wild'].includes(k)}buf={}}
+function tri(a,b,c,col,k='rock'){const d=buf[k]??={p:[],u:[],c:[]},n=b.clone().sub(a).cross(c.clone().sub(a)),x=abs(n.x),y=abs(n.y),z=abs(n.z),t=C(col);for(let v of [a,b,c]){d.p.push(v.x,v.y,v.z);d.c.push(t.r,t.g,t.b);let h=y>max(x,z);d.u.push((x>z?v.z:v.x)*.79,(h?(x>z?v.x:v.z):v.y)*(k==='wood'?.25:.79))}}
+function quad(a,b,c,d,col,k){tri(a,b,c,col,k);tri(c,d,a,col,k)}
+const shapes=new Map();function solid(key,make,p,s,col,k,q){if(!shapes.has(key)){let g=make();shapes.set(key,(g.index?g.toNonIndexed():g).attributes.position)}let a=shapes.get(key),v=i=>new T.Vector3().fromBufferAttribute(a,i).multiply(s).applyQuaternion(q).add(p);for(let i=0;i<a.count;i+=3)tri(v(i),v(i+1),v(i+2),col,k)}
+const rot=(a=0,b=0,c=0)=>new T.Quaternion().setFromEuler(new T.Euler(a,b,c));function box(x,y,z,w,h,d,c,k='wood',ry=0,rz=0,rx=0){solid('b',()=>new T.BoxGeometry(),V(x,y,z),V(w,h,d),c,k,rot(rx,ry,rz))}
+function lump(x,y,z,w,h,d,c,k='rock',detail=0){solid('l'+detail,()=>new T.DodecahedronGeometry(1,detail),V(x,y,z),V(w,h,d),c,k,rot(r(-.2,.2),r(0,6),r(-.16,.16)))}
+function rod(a,b,w,c,k='metal',n=8,t=1){const v=b.clone().sub(a);solid(`c${n}:${t}`,()=>new T.CylinderGeometry(t,1,1,n),a.clone().lerp(b,.5),V(w,v.length(),w),c,k,new T.Quaternion().setFromUnitVectors(V(0,1,0),v.normalize()))}
+function post(x,y,z,w,h,c,k='wood',n=10,t=1){rod(V(x,y,z),V(x,y+h,z),w,c,k,n,t)}
+function line(arr,w,c,k='metal',n=6){for(let i=1;i<arr.length;i++)rod(arr[i-1],arr[i],w,c,k,n)}
+function curve(n,fn){return Array.from({length:n+1},(_,i)=>fn(i/n))}
+function ring(x,y,z,R,w,c,k='metal',vertical=false,n=24){line(curve(n,u=>V(x+R*cos(tau*u),y+(vertical?R*sin(tau*u):0),z+(vertical?0:R*sin(tau*u)))),w,c,k)}
+const snow=0xd3e6ed,iron=0x29303a,brass=0xe6a152,copper=0xb45b37,teal=0x397879,timber=0x754231,bark=0x422d30,black=0x181c29,gold=0xff982b,cyan=0x41fff4,red=0x992f30;
+const shade=(c,a=.65,b=1.22)=>C(c).multiplyScalar(r(a,b));
+// Fjord walls, broken columnar strata and fir crowns.
+function pine(x,y,z,h,near=false){post(x,y,z,h*.034,h,0x312734,'wild',6,.25);for(let j=0;j<5;j++){let w=h*(.22-.03*j),Y=y+h*(.14+.157*j),H=h*(.38-.02*j),a=r(0,6);for(let i=0;i<9;i++){let A=a+tau*i/9,B=A+tau/9,p=V(x,Y+H,z),b=V(x+w*cos(A),Y,z+w*sin(A)),c=V(x+w*cos(B),Y,z+w*sin(B)),m=b.clone().lerp(c,.5);m.y-=w*r(.09,.42);let color=shade(0x163842);tri(p,b,m,color,'wild');tri(p,m,c,color,'wild');if(near||j>2){let q=p.clone();q.y+=.025*h;tri(q,b.clone().lerp(p,.26),m.clone().lerp(p,r(.13,.49)),shade(0xabc9d6),'wild');tri(q,m.clone().lerp(p,.24),c.clone().lerp(p,.26),0x94b4c5,'wild')}}}}
+for(let side of [-1,1])for(let i=0;i<40;i++){let z=19-i*1.85,x=side*(16+3*sin(i*.34)+r(-1,1)+max(0,-z-19)*.41),h=(6+4*sin(i*.35+side)+r(0,3))*(1+max(0,-z)*.034);for(let j=0;j<3;j++){let H=h*(.36+j*.36),X=x+side*j*3.4;post(X,-2,z,3.5,H+2,shade(0x35435a),'wild',7,.72);lump(X,H,z,2.65,.48,2.6,0xbcd3dc,'wild');for(let l=0;l<3;l++)pine(X+r(-1.6,1.6),H,z+r(-1,1),r(1.1,4))}for(let j=0;j<4;j++)lump(x-side*r(2,4),0,z+r(-2,2),r(.6,2),r(.6,3),2,shade(0x334453),'wild')}
+for(let j=0;j<14;j++){let x=-85+j*13,z=-r(54,81),h=r(12,28),w=r(12,24),tip=V(x,h,z);let prev;for(let i=0;i<=32;i++){let a=tau*i/32,s=r(.65,1.24),base=V(x+w*s*cos(a)+5,-2,z+w*s*sin(a)),cap=base.clone().lerp(tip,r(.48,.84));cap.x+=r(-1,1);if(prev){quad(prev[0],base,cap,prev[1],shade(0x435472),'wild');tri(tip,prev[1],cap,shade(snow,.42,1.3),'wild')}prev=[base,cap]}}
+flush();
+// Tidal shelf and individually split paving stones.
+lump(-3.65,-.8,0,5.25,1.88,4.36,0x303441,'rock',1);
+for(let i=0;i<62;i++){let a=i*tau/62,x=-3.65+4.37*cos(a),z=3.55*sin(a),h=r(.52,1.13);post(x,-1,z,r(.6,1.06),1+h,shade(0x465062),'rock',6,.82);if(r()<.71)lump(x,h,z,.66,.105,.59,snow,'ice');for(let j=0;j<3;j++){let R=r(.3,1.6),w=r(.18,.93);lump(x+R*cos(a),-.17,z+R*sin(a),w,w*r(.55,1.43),w,shade(0x434951))}}
+for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){let x=i*.81+(j%2)*.38,z=j*.67;if((x/4.35)**2+(z/3.54)**2>1)continue;let y=r(1.07,1.14);x-=3.6;box(x,y-.32,z,.79,.64,.65,shade(0x606373),'rock',r(-.024,.024));if(Math.hypot(x+3,z-.55)>1.66&&r()<.63)lump(x,y,z,r(.24,.58),.068,r(.2,.52),snow,'ice')}
+for(let i=0;i<17;i++){let x=r(-9,-5.3),z=r(-5,-1.8);lump(x,.15,z,1.7,1.45,1.65,shade(0x383842));lump(x,1.29,z,1.28,.3,1.27,snow,'ice');pine(x,1.32,z,r(2.1,6.4),true)}
+// Dock, lashings, cage lamps.
+for(let j=0;j<26;j++){let z=-1+j*.29;box(1.91,.78,z,r(1.9,2.04),.175,.273,shade(0x985e42),'wood',r(-.022,.022));for(let x of [1.17,2.65])post(x,.864,z,.026,.015,iron,'metal',6)}
+for(let x of [1.08,2.74]){box(x,.55,2.6,.22,.35,7.7,bark);for(let z of [-1,1.45,3.86,6.27]){post(x,-.8,z,.14,2.04,timber);for(let i=0;i<4;i++)ring(x,1+i*.045,z,.145,.028,0xb88d5d,'wood',false,10);post(x,1.24,z,.14,.03,snow,'ice')}}
+for(let i=0;i<5;i++)box(.3+i*.18,1.01-i*.054,.66,.22,.19,1.54,shade(timber));
+const lights=[];function lamp(x,y,z){post(x,y,z,.21,.105,iron,'metal');post(x,y+.105,z,.15,.37,gold,'hot',8);for(let i=0;i<6;i++)post(x+.16*cos(i*tau/6),y+.1,z+.16*sin(i*tau/6),.017,.4,brass,'metal',5);post(x,y+.48,z,.235,.19,copper,'metal',8,.28);ring(x,y+.7,z,.083,.016,brass,'metal',true,12);lights.push(add(new T.PointLight(0xff8c38,4,3.7),x,y+.27,z))}
+lamp(2.74,1.27,6.27);lamp(-4.66,1.15,1.62);
+// Timber sanctuary: lintel with swept eaves, braided rings and hanging pennants.
+function rune(x,y,z,s,k='rune',c=cyan){line([V(x-s,y+s,z),V(x+s,y,z),V(x-s,y-s,z),V(x-s,y+s,z)],.017,c,k);rod(V(x,y-s*1.6,z),V(x,y+s*1.6,z),.016,c,k)}
+for(let side of [-1,1]){let x=-3+side*2.28;box(x,3,-1.64,.41,4.2,.41,timber);for(let y of [1.3,2,3.72,4.43,4.99]){box(x,y,-1.64,.48,.15,.48,iron,'metal');box(x,y+.08,-1.64,.49,.031,.49,brass,'metal')}
+for(let j=0;j<5;j++){let y=2.1+j*.31;line([V(x,y,-1.42),V(x-.15,y+.15,-1.42),V(x,y+.3,-1.42),V(x+.15,y+.15,-1.42),V(x,y,-1.42)],.024,brass)}
+rod(V(x,3.74,-1.64),V(x-side*1.25,4.83,-1.64),.145,bark,'wood',4);let xx=x+side*.61;for(let j=0;j<9;j++){let u=j/9,X=xx-.35+u*.7,Z=-1.63+.069*sin(u*11),B=2.46+.5*abs(u-.5);quad(V(X,4.83,Z),V(X+.08,4.83,Z),V(X+.08,B+r(-.18,0),Z+.05),V(X,B,Z+.05),shade(red,.87,1.1),'cloth')}rune(xx,3.72,-1.47,.23,'metal',brass);
+let horn=curve(14,u=>V(-3+side*(1.96+1.58*u),4.9+u**3*.94,-1.64));line(horn,.16,timber,'wood');line(horn.map(v=>v.clone().add(V(0,.143,0))),.055,snow,'ice');rod(horn[14],V(-3+side*3.68,6.31,-1.64),.18,brass,'metal',6,.02)}
+box(-3,4.87,-1.64,6.02,.38,.49,bark);box(-3,5.09,-1.64,5.37,.098,.5,snow,'ice');box(-3,4.72,-1.38,5.9,.038,.04,brass,'metal');ring(-3,4.87,-1.29,.58,.079,brass,'metal',true);ring(-3,4.87,-1.28,.47,.019,cyan,'rune',true);rune(-3,4.87,-1.23,.33,'hot',gold);
+// Iron-bound hearth, charred billets and incandescent fissures.
+post(-3,1.11,.55,1.03,.24,iron,'metal',24);post(-3,1.36,.55,.825,.05,0xff4509,'hot',32);
+for(let i=0;i<18;i++){let a=tau*i/18;box(-3+.94*sin(a),1.34,.55+.94*cos(a),.31,r(.39,.53),.31,shade(0x62616a),'rock',a);post(-3+1.075*sin(a),1.16,.55+1.075*cos(a),.041,.42,brass,'metal')}
+for(let y of [1.22,1.47])ring(-3,y,.55,1.1,.049,iron);for(let j=0;j<50;j++)lump(-3+r(-.59,.59),1.43,.55+r(-.54,.54),.113,.09,.12,r()<.4?0xff5b0b:black,r()<.36?'hot':'rock');
+for(let i=0;i<9;i++){let a=tau*i/9;rod(V(-3+.72*cos(a),1.49,.55+.72*sin(a)),V(-3-.21*sin(a),r(1.75,2.1),.55+.21*cos(a)),.104,0x402528,'wood')}
+// Folded salvage automaton, split pauldrons, luminous monocular and exposed spine.
+const X=-4.77,Z=-.65;post(X,1.09,Z,.49,.68,black,'metal');for(let i=0;i<5;i++)post(X,1.26+i*.1,Z,.51,.054,copper,'metal');lump(X,2.02,Z,.84,.68,.5,teal,'metal',1);box(X,2.17,Z+.23,1.04,.61,.51,iron,'metal',0,-.08);
+for(let side of [-1,1]){let x=X+side*.76;rod(V(x,2.26,Z),V(x+side*.23,1.32,Z+.31),.24,iron);lump(x,2.31,Z,.422,.419,.49,copper,'metal');ring(x,2.29,Z+.4,.17,.045,brass,'metal',true);lump(x,2.64,Z,.37,.1,.41,snow,'ice');rod(V(x+side*.21,1.39,Z+.3),V(x,1.25,Z+.85),.21,teal);for(let i=0;i<5;i++)box(x+(i-2)*.076,1.2,Z+.99,.06,.12,.29,iron,'metal');for(let i=0;i<26;i++)lump(x+r(-.35,.35),r(2.35,2.57),Z+r(.11,.35),.109,.12,.14,shade(0x678047),'wild')}
+for(let [radius,c] of [[.31,copper],[.24,brass],[.175,black],[.106,cyan]])ring(X,2.1,Z+.51,radius,.043,c,c===cyan?'rune':'metal',true);
+post(X,2.46,Z,.23,.36,brass,'metal');box(X,2.94,Z,.77,.59,.62,copper,'metal',.11,-.14);box(X,2.94,Z+.31,.7,.27,.13,black,'metal',0,-.14);box(X+.06,2.94,Z+.388,.383,.058,.021,cyan,'rune',0,-.14);lump(X,3.21,Z,.46,.12,.36,snow,'ice');for(let i=0;i<6;i++)box(X-.19+i*.074,2.698,Z+.292,.037,.15,.061,black,'metal');
+for(let i=0;i<3;i++)line(curve(72,u=>V(X-.34-u*1.18+.17*cos(u*22+i),2.06-u*.76+.17*sin(u*22+i),Z+.48+i*.13+u*.6)),.04,brass);
+// Ripper workbench
+for(let x of [-1.98,-.69]){box(x,1.5,-.53,.24,.87,.76,bark);box(x,1.25,-.53,.31,.13,.84,copper,'metal')}
+box(-1.33,1.91,-.53,1.91,.29,.93,iron,'metal');box(-1.33,2.066,-.53,1.95,.038,.94,brass,'metal');for(let j=0;j<7;j++)rune(-2.08+.245*j,1.91,-.051,.074,'rune',j%2?gold:cyan);
+post(-1.34,2.08,-.54,.32,.34,black,'metal',6,.54);box(-1.34,2.47,-.54,.87,.19,.45,0x576070,'metal');rod(V(-.94,2.46,-.54),V(-.51,2.52,-.54),.155,iron,'metal',8,.08);
+line(curve(165,u=>V(-1.07+.165*cos(60*u),1.8-.55*u+.165*sin(60*u),-.23+u*.74)),.029,brass);flush();
+// Drakkar. Each strake overhangs the next, with a separate tarred seam.
+root=ship;const beam=u=>1.31*(1-pow(abs(u),2.13)),rise=u=>1.14*pow(abs(u),3.6),hull=(s,u,f)=>V(s*(.044+beam(u)*pow(f,.59)),rise(u)-.37+1.5*f,5*u);
+for(let s of [-1,1]){for(let j=0;j<9;j++){let f=j/9,g=(j+1)/9;for(let i=0;i<44;i++){let u=i/22-1,v=(i+1)/22-1,a=hull(s,u,f),b=hull(s,v,f),c=hull(s,v,g),d=hull(s,u,g);a.x+=s*.041;b.x+=s*.041;quad(a,b,c,d,shade(j===8?red:j%2?0x965338:0x734132,.84,1.08),'wood');rod(a,b,.023,j===8?brass:bark,'wood',5);if(i%3===0&&j>3)rod(a.clone().lerp(d,.39),a.clone().lerp(d,.39).add(V(s*.033,0,0)),.024,brass,'metal',5)}}
+line(curve(52,u=>hull(s,u*2-1,1)),.077,brass,'metal');for(let i=-8;i<=8;i++)line(curve(8,t=>hull(s,i*.11,t).add(V(-s*.069,0,0))),.063,bark,'wood');
+for(let j=-4;j<=4;j++){let u=j*.154,x=s*(beam(u)+.12),y=rise(u)+.87,z=u*5;const point=(a,b,d)=>V(x+s*d,y+a,z+b);for(let [w,d,c] of [[.381,.04,iron],[.345,.062,j%2?0x1b7378:0xb52f25],[.128,.088,brass],[.095,.135,iron]])rod(point(0,0,0),point(0,0,d),w,c,'metal',24);
+for(let i=0;i<12;i++){let a=i*tau/12;let P=(A,R,D=.067)=>point(R*cos(A),R*sin(A),D);rod(P(a,.359),P(a,.359,.059),.017,brass,'metal',5);if(i%3===0)tri(P(a,.133),P(a+.69,.335),P(a+1.07,.335),0xf4d395,'cloth')}}}
+for(let i=-14;i<=14;i++){let u=i*.063;box(0,.44+rise(u),u*5,beam(u)*1.42,.1,.302,shade(timber));if(i%3===0)box(0,.91+rise(u),u*5,beam(u)*1.81,.1,.23,shade(0xa76844))}
+// Carved stem with gold cheek scrolls, crest spines and open jaws.
+function spine(points,w,c){for(let i=1;i<points.length;i++)rod(V(0,...points[i-1]),V(0,...points[i]),w[i-1],c,'wood',9,w[i]/w[i-1])}
+spine([[.71,4.78],[1.94,5],[2.57,5.29],[3.04,5.23],[3.41,5.02],[3.62,5.34]],[.13,.19,.24,.24,.22,.21],0x8a4030);
+lump(0,3.63,5.34,.28,.32,.416,copper,'wood');box(0,3.59,5.77,.362,.25,.66,0x9a4c2d,'wood',0,0,.14);box(0,3.32,5.72,.284,.116,.67,brass,'metal',0,0,.33);
+for(let s of [-1,1]){rod(V(.15*s,3.79,5.27),V(.31*s,4.19,4.81),.105,brass,'metal',7,.015);lump(s*.241,3.68,5.44,.067,.078,.094,gold,'hot');line([V(s*.2,3.8,5.18),V(s*.26,3.78,5.39),V(s*.18,3.66,5.72),V(s*.18,3.61,6.07)],.034,brass);for(let j=0;j<4;j++)rod(V(s*.128,3.49,5.65+j*.12),V(s*.128,3.32,5.66+j*.12),.047,snow,'ice',5,.02);
+line(curve(48,u=>V(.21*s,2.83+(.37-.32*u)*cos(u*9),5.23+(.31-.28*u)*sin(u*9))),.031,brass)}
+for(let i=0;i<6;i++)rod(V(0,2.1+i*.23,4.98),V(0,2.27+i*.23,4.55),.11,brass,'metal',5,0);
+line(curve(54,u=>V(0,2.42-(.88-.81*u)*cos(u*9),-4.98-(.82-.74*u)*sin(u*9))),.127,timber,'wood');
+post(0,.5,0,.133,5.92,timber,'wood',10,.63);for(let y of [1.1,2.1,4.8,5.4,6.18])post(0,y,0,.139,.12,brass,'metal');rod(V(-3,5.06,0),V(3,5.06,0),.097,timber,'wood');
+for(let j=0;j<40;j++){let x=(j-20)*.135;rod(V(x,4.85,.06),V(x+.139,4.85,.06),.24+.042*cos(j*1.57),shade(j%8<4?0x992b32:0xecd4a6,.8,1),'cloth',12);if(j%4===0)rod(V(x,4.85,.06),V(x+.049,4.85,.06),.293,0x493031,'wood',12)}
+for(let s of [-1,1]){for(let z of [-2.31,0,2.31])line([V(0,6.04,0),V(s*beam(z/5),1.11,z)],.018,0xc39469,'wood');line([V(0,6.14,0),V(s*2.79,5.06,0),V(s*1.12,1.11,-1.45)],.021,0xc39469,'wood');rod(V(0,6.23,0),V(0,1.93,s*4.77),.023,0xbb8860,'wood')}
+tri(V(0,6.37,0),V(0,5.85,0),V(-1.66,6.01,.28),red,'cloth');flush();root=scene;
+// Two slack mooring hawsers, ends follow the moving gunwale.
+const hawsers=[[-.4,-1],[.59,3.86]].map(([u,z])=>{let g=new T.BufferGeometry(),p=new T.BufferAttribute(new Float32Array(25*6*3),3),idx=[];for(let i=0;i<24;i++)for(let j=0;j<6;j++){const a=i*6+j,b=i*6+(j+1)%6;idx.push(a,b,a+6,b,b+6,a+6)}g.setAttribute('position',p);g.setIndex(idx);const o=add(new T.Mesh(g,new T.MeshStandardMaterial({color:0xc59a68,side:T.DoubleSide})));o.frustumCulled=false;return ()=>{let end=ship.localToWorld(hull(-1,u,1));for(let i=0;i<=24;i++){let f=i/24,v=V(2.74,1.12,z).lerp(end,f);v.y-=.21*sin(PI*f);for(let j=0;j<6;j++)p.setXYZ(i*6+j,v.x,v.y+.026*sin(j*tau/6),v.z+.026*cos(j*tau/6))}p.needsUpdate=true;g.computeVertexNormals()}});
+// Blue-green corrosion scattered across the old shoulder casting.
+for(let s of [-1,1])for(let j=0;j<25;j++){let a=r(0,tau),rad=r(.19,.31);lump(X+s*.76+cos(a)*rad,2.31+sin(a)*rad,Z+Math.sqrt(.42**2-rad**2),.043,.057,.048,shade(0x45908a),'metal')}
+for(let side of [-1,1])for(let j=0;j<3;j++){let x=side*(8.6+j*2.2),z=-14-j*5.1;lump(x,-.61,z,2.5,1.64,2.2,0x323847,'wild');lump(x,.75,z,1.94,.36,1.4,snow,'wild');pine(x+side*.55,.91,z,3.8,true);post(x,.77,z,.11,1.23,bark,'wild');post(x,2,z,.095,.27,gold,'hot');post(x,2.27,z,.22,.19,timber,'wild',6,.05)}flush();
+// SHADERS
+const noise=`
+float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+float valueNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+float fb(vec2 p){return .55*valueNoise(p)+.28*valueNoise(p*2.17)+.12*valueNoise(p*4.7)+.05*valueNoise(p*10.);}`;
+function shader(vertexShader,fragmentShader,extra={},opts={}){return new T.ShaderMaterial({uniforms:{t:clock,mode:weather,...extra},vertexShader,fragmentShader,...opts})}
+const sky=add(new T.Mesh(new T.SphereGeometry(240,48,32),shader(`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,`
+varying vec3 dir;uniform float t,mode;${noise}
+float stars(vec2 p){vec2 i=floor(p);float a=hash(i),d=length(fract(p)-.5);return smoothstep(.976,1.,a)*exp(-d*d*124.)*(.95+.24*sin(1500.*a+t));}
+void main(){vec3 d=normalize(dir);float h=max(0.,d.y);vec2 p=d.xz/(.58+h);vec3 horizon=mode>1.5?vec3(1.52,.54,.24):vec3(.23,.34,.55);vec3 night=vec3(.004,.012,.048);vec3 col=mix(night,horizon,exp(-7.*h));
+float clouds=fb(p*vec2(3.,12.)+vec2(t*.016,0.));col+=vec3(.17,.084,.186)*smoothstep(.34,.85,clouds)*exp(-4.*h);
+col+=smoothstep(.06,.29,h)*(stars(p*204.)+1.7*stars(p*99.))*vec3(.74,.88,1.);
+float a=atan(d.x,-d.z);vec3 aur=vec3(0.);for(int j=0;j<3;j++){float i=float(j),u=a+i*2.3+t*.042;float b=.24+.123*i+.068*sin(u*4.+t*.22)+.051*sin(7.*u+2.5*sin(3.*u-t*.27));float f=h-b;float fold=fb(vec2(u*7.,.23*t+i));float bands=.57+.29*valueNoise(vec2(u*175.-f*10.,t*.4))+.14*sin(u*421.-f*17.);float veil=exp(-max(0.,f)*(9.-3.*fold))*smoothstep(-.038,.025,f)*bands;aur+=mix(vec3(.035,1.56,.84),vec3(.51,.17,1.32),smoothstep(.0,.21,f))*veil*fold*(.55+.45*sin(6.*u+t*.29));}
+col+=aur*(mode>1.5?.31:1.);float m=distance(d,normalize(vec3(.26,.34,-1.)));col+=vec3(.59,.84,1.)*(2.6*(1.-smoothstep(.032,.033,m))+.33*exp(-12.*m)+.55*exp(-62.*m));if(mode==1.)col=mix(col,vec3(.13,.19,.27)*(.2+clouds),.74);gl_FragColor=vec4(col,1.);}`,{},{side:T.BackSide,depthWrite:false})));sky.frustumCulled=false;sky.renderOrder=5;
+const vp=new T.Matrix4();const ocean=add(new T.Mesh(new T.PlaneGeometry(124,124,360,360).rotateX(-PI/2),shader(`
+uniform float t;varying vec3 P,N;
+void swell(vec2 d,float L,float A,inout vec3 p,inout vec2 slope){float k=6.283185/L;d=normalize(d);float f=k*dot(position.xz,d)-sqrt(9.81*k)*t; p.xz+=.56*A*d*cos(f);p.y+=A*sin(f);slope+=k*A*d*cos(f);}
+void main(){P=position;vec2 s=vec2(0.);swell(vec2(.6,1.),5.7,.061,P,s);swell(vec2(-1.,.23),2.8,.042,P,s);swell(vec2(.4,-1.),1.37,.023,P,s);swell(vec2(1.,.65),.88,.013,P,s);N=normalize(vec3(-s.x,1.,-s.y));gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`,`
+uniform sampler2D refl;uniform mat4 vp;uniform float t;uniform vec3 mist;varying vec3 P,N;${noise}
+float shine(vec3 light,vec3 v,vec3 n){vec3 L=light-P;float f=dot(normalize(normalize(L)+v),n);return pow(max(0.,f),54.)*12./(1.+.36*dot(L,L));}
+void main(){vec2 q=P.xz;vec3 v=normalize(cameraPosition-P);float dist=length(cameraPosition-P);vec2 ripple=vec2(valueNoise(q*vec2(6.,14.)+t*.94),valueNoise(q*vec2(14.,9.)-t*.8))-.5;vec3 n=normalize(N+vec3(ripple.x,0.,ripple.y)*.18);float F=pow(1.-max(0.,dot(n,v)),4.);
+vec4 pr=vp*vec4(q.x,0.,q.y,1.);vec2 uv=.5+.5*pr.xy/pr.w;uv+=n.xz*vec2(.046,.105)*min(1.,9./dist);vec3 image=texture2D(refl,clamp(uv,.002,.998)).rgb;
+float edge=(length((q+vec2(3.65,0.))/vec2(5.24,4.46))-1.)*4.6;float piling=length(vec2(abs(q.x-1.91)-.83,mod(q.y+2.21,2.42)-1.21))-.14;float dep=max(.0,edge+.7);vec3 col=mix(vec3(.009,.043,.079),vec3(.018,.23,.24),exp(-dep));col=mix(col,image,.28+.65*F);col+=vec3(1.,.32,.046)*(shine(vec3(-3.,2.36,.55),v,n)+.53*shine(vec3(2.74,1.58,6.27),v,n));
+float foamDist=min(edge,piling);float f=fb(q*3.2+t*.24);float foam=1.-smoothstep(.03,.33,abs(foamDist+.36*sin(t*1.7+q.y)-.49*f));col+=vec3(.37,.68,.73)*foam*smoothstep(.35,.79,f+.18*sin(foamDist*22.-t*3.));col=mix(col,mist,1.-exp(-.00031*dist*dist));gl_FragColor=vec4(col,1.);}`,{refl:{value:rt.texture},vp:{value:vp},mist:{value:scene.fog.color}},{side:T.DoubleSide})));
+// Ember core and translucent twisting tongues, independent of frame cadence.
+const fireMat=shader(`uniform float t;varying vec2 v;varying float id;attribute float phase;void main(){v=uv;id=phase;vec3 p=position;float a=phase*43.;p.x+=uv.y*uv.y*(.18*sin(t*4.+a+uv.y*5.)+.12);p.y*=1.+.15*sin(t*6.+a);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,`
+uniform float t;varying vec2 v;varying float id;${noise}
+void main(){float h=v.y,x=abs(v.x-.5)*2.;float a=fb(vec2(v.x*3.+id,h*3.-t*2.4));float shape=1.-x*x*.95-h*1.22+(a-.52)*1.86;float alpha=smoothstep(.01,.35,shape)*smoothstep(.0,.14,h)*(1.-smoothstep(.7,1.,h))*(1.-smoothstep(.66,1.,x));vec3 heat=mix(vec3(1.72,.092,.004),vec3(3.7,1.48,.105),smoothstep(.25,1.13,shape));gl_FragColor=vec4(heat,alpha*.79);}`,{},{transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending});fireMat.forceSinglePass=true;
+const flames=add(new T.Group(),-3,1.43,.55);for(let i=0;i<13;i++){let a=tau*i/13,R=i<4?.15:.51,g=new T.PlaneGeometry(r(.55,.98),1,1,10).translate(0,.5,0);g.setAttribute('phase',new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(i),1));let o=add(new T.Mesh(g,fireMat),R*cos(a),0,R*sin(a),flames);o.scale.y=i<4?r(1.69,2.33):r(.81,1.6);o.rotation.y=i*2.4}
+// Camera-facing stretched particle quads.
+function drift(spark){const count=spark?78:940,g=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));g.instanceCount=count;g.setAttribute('rand',new T.InstancedBufferAttribute(Float32Array.from({length:count*4},()=>r()),4));let o=add(new T.Mesh(g,shader(`uniform float t;attribute vec4 rand;varying vec2 v;varying float fade;void main(){v=uv;vec3 p;float w,l;float age;${spark?`
+age=fract(rand.x+t*(.22+.25*rand.w));p=vec3(-3.,1.59+age*3.78,.55);p.xz+=(rand.yz-.5)*(1.+age)+vec2(.32*age+.13*sin(age*9.+rand.z*23.),.12*cos(age*12.+rand.x*36.));w=.014+.028*rand.z;l=w*(2.+rand.w*5.);`:`age=fract(rand.x+t*(.034+rand.z*.035));p=vec3(rand.y*35.-17.+1.4*sin(t*.5+rand.z*82.),13.-14.*age,rand.z*34.-18.+.62*sin(3.*age+rand.y*31.));w=.012+.034*rand.w;l=w*1.32;`}
+vec4 mv=viewMatrix*vec4(p,1.);fade=sin(age*3.14159)*smoothstep(.5,2.,-mv.z);mv.xy+=vec2(position.x*w+position.y*l*.17,position.y*l);gl_Position=projectionMatrix*mv;}`,`varying vec2 v;varying float fade;void main(){float a=max(0.,1.-length(v-.5)*2.);gl_FragColor=vec4(${spark?'4.,1.24,.12':' .73,.91,1.'},fade*a);}`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending})));o.frustumCulled=false}
+drift(true);drift(false);
+for(const l of lights){const halo=add(new T.Mesh(new T.PlaneGeometry(1.86,1.86),shader(`varying vec2 v;void main(){v=uv;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy;gl_Position=projectionMatrix*p;}`,`varying vec2 v;uniform float t;void main(){float d=length(v-.5)*2.;gl_FragColor=vec4(1.,.32,.05,(.45+.05*sin(6.*t))*pow(max(1.-d,0.),3.));}`,{},{transparent:true,depthWrite:false,blending:T.AdditiveBlending})));halo.position.copy(l.position)}
+// CAMERA — synchronized position and sight-line splines, separate vertical cut.
+const spline=keys=>new T.CatmullRomCurve3(keys.map(p=>V(...p)),false,'catmullrom',.44);
+const path=spline([[-2.8,1.04,13.4],[-.64,1.43,10.51],[1.39,2.05,8.8],[1.98,2.52,6.37],[.91,2.67,4.38],[-1.77,2.31,4.55],[-4.27,3.39,6.8],[-5.84,5.51,12.82],[-4.38,7.36,18.9]]),look=spline([[2.11,2.46,2.24],[4.44,2.52,4.14],[4.29,2.48,4.4],[.06,2.02,1.38],[-3.24,2.16,-.1],[-3.38,2.14,.21],[-2.7,2.39,.26],[-.86,3.19,.43],[-.08,4.85,.58]]),verticalLook=spline([[4.43,2.75,3.8],[4.59,2.49,4.8],[4.62,2.35,5.13],[.1,1.97,1.3],[-3.42,2.22,-.13],[-3.41,2.27,.14],[-2.79,2.68,0],[-1,3.68,0],[-.32,4.45,0]]);
+let tall=0,auto=true,locked=false,start=performance.now(),last=0,pose=-1;
+function frame(p,q,f){cam.position.copy(p);cam.lookAt(q);controls.target.copy(q);cam.fov=f;cam.updateProjectionMatrix()}
+function cinematic(sec){let u=min(1,max(0,sec/16)),p=path.getPoint(u),q=look.getPoint(u).lerp(verticalLook.getPoint(u),tall);const crane=T.MathUtils.smoothstep(u,.74,1);q.y+=crane*(1.31+1.46*tall);q.x+=tall*.38*Math.exp(-((sec-9.7)**2)/3);p.y-=.79*crane;let pull=tall*(.15+.43*T.MathUtils.smoothstep(u,.65,1));p.addScaledVector(p.clone().sub(q),pull);frame(p,q,55+9*T.MathUtils.smoothstep(u,.67,1)+18*tall)}
+const presets=[[[-4,6.2,16.8],[0,3.25,1],54],[[-1.74,2.91,5.94],[-3,2.45,0],50],[[-2,3.43,10],[4.75,2.34,1.65],52],[[-3,3.8,19],[0,6.34,0],63]];
+function preset(i){let [p,q,f]=presets[i],v=V(...p),w=V(...q);frame(v.addScaledVector(v.clone().sub(w),tall*[.53,.32,.46,.4][i]),w,f+tall*21)}
+const plane=[new T.Plane(V(0,1,0),.12)],up=V(0,1,0);function render(t){last=t;clock.value=t;const flicker=.095*sin(9*t)+.046*sin(24.2*t)+.068*sin(16*t+.33);flameLight.intensity=40*(1+flicker);flameLight.position.x=-3+.071*sin(9*t);flameLight.position.y=2.38+.36*flicker;lights.forEach((l,i)=>l.intensity=4+.29*sin(t*5+i));mats.rune.color.setScalar(1.62+.6*sin(2.74*t));ship.position.y=.057*sin(1.87*t)+.022*sin(3.1*t);ship.rotation.set(.018*sin(1.42*t+.49),.008*sin(t),.035*sin(1.75*t));
+for(const tie of hawsers)tie();if(auto)cinematic(t);cam.updateMatrixWorld();mirror.copy(cam);mirror.position.y*=-1;let d=cam.getWorldDirection(V());d.y*=-1;mirror.up.copy(up);mirror.lookAt(mirror.position.clone().add(d));mirror.updateMatrixWorld();vp.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
+ocean.visible=false;renderer.clippingPlanes=plane;renderer.shadowMap.autoUpdate=true;renderer.setRenderTarget(rt);renderer.render(scene,mirror);renderer.setRenderTarget(null);renderer.shadowMap.autoUpdate=false;renderer.clippingPlanes=[];ocean.visible=true;composer.render(0)}
+function resize(){const w=innerWidth,h=innerHeight;cam.aspect=w/h;tall=1-T.MathUtils.smoothstep(cam.aspect,.56,1.55);renderer.setSize(w,h);composer.setSize(w,h);aa.uniforms.resolution.value.set(1/w,1/h);rt.setSize(Math.ceil(w*.52),Math.ceil(h*.52));if(pose>=0)preset(pose);cam.updateProjectionMatrix();render(last)}
+const buttons=[...document.querySelectorAll('button')];function select(i){pose=i;auto=i===5;buttons.forEach((b,j)=>b.classList.toggle('on',j===i));if(i>=0&&i<4)preset(i);if(auto){start=performance.now();pose=-1}}
+function lighting(){const i=weather.value=(weather.value+1)%3;buttons[4].textContent='◐ '+['Twilight','Storm','First Light'][i];scene.fog.color.setHex([0x506a87,0x354962,0xd89980][i]);scene.fog.density=[.018,.036,.021][i];moon.color.setHex([0x9bdcff,0x7ea3ce,0xffba78][i]);moon.intensity=[2.05,.81,3.4][i];hemi.intensity=[1.32,.79,1.67][i]}
+if(!capture){buttons.forEach((b,i)=>b.onclick=()=>i===4?lighting():select(i===5&&auto?-1:i));controls.addEventListener('start',()=>select(-1));addEventListener('keydown',e=>{if(/^[1-4]$/.test(e.key))select(+e.key-1)})}
+addEventListener('resize',resize);window.__setDemoTime=sec=>{locked=true;auto=true;pose=-1;render(min(16,max(0,Number(sec))))};resize();start=performance.now();function animate(now){if(locked)return;let t=(now-start)*.001;render(auto?t%16:t);requestAnimationFrame(animate)}requestAnimationFrame(animate);
+</script></body></html>
