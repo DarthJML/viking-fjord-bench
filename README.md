@@ -31,6 +31,7 @@ The exact prompt is in [PROMPT.txt](PROMPT.txt).
 | 2026-12-02 | Amazon Ergo 1.0 | [scenes/amazon-ergo-1.0.html](scenes/amazon-ergo-1.0.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/amazon-ergo-1.0.html) |
 | 2026-12-03 | Qwen4-35B-A3B (Local RTX 5070) | [scenes/qwen4-35b-a3b.html](scenes/qwen4-35b-a3b.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/qwen4-35b-a3b.html) |
 | 2026-12-11 | GPT-6.3 Astra | [scenes/gpt-6.3-astra.html](scenes/gpt-6.3-astra.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/gpt-6.3-astra.html) |
+| 2026-12-14 | DeepSeek V4.1 Flash 1214 | [scenes/deepseek-v4.1-flash-1214.html](scenes/deepseek-v4.1-flash-1214.html) | [▶ play](https://darthjml.github.io/viking-fjord-bench/scenes/deepseek-v4.1-flash-1214.html) |
 
 ## Honest notes
 - Not a strict one-shot benchmark: some earlier entries had runtime repairs, and retests used corrected model IDs.
@@ -52,6 +53,7 @@ The exact prompt is in [PROMPT.txt](PROMPT.txt).
 - Amazon Ergo 1.0 (`amazon/ergo-1.0`, 2026-12-02, Nous Portal, zero fallback) failed Run 1 with no file due to upstream Reka capacity stalls; Run 2 hit the 40-turn cap after 31.9 minutes (41 model calls) during final polish and produced an untouched 26.8 KB WebGL 2.0 3D scene verified headless with 0 console errors.
 - Qwen4-35B-A3B (`unsloth/Qwen4-35B-A3B-GGUF` `UD-IQ4_XS` + `mmproj-BF16`, 2026-12-03, **100% local** on RTX 5070 12 GB + i9-14900F via `llama.cpp b12972`, zero cloud fallback): single autonomous run, 31 tool calls across 30.7 minutes, including 3 native self-inspections using its own local vision encoder (median 36.9 tok/s during the run; tuned to 59.2 tok/s warm afterwards). Produced an untouched 25.3 KB stylized Canvas 2D scene verified headless with 0 console errors.
 - GPT-6.3 Astra (`gpt-6.3-astra`, 2026-12-11, launch day on ChatGPT Plus via Codex OAuth, `--ignore-user-config` / zero fallback): single unassisted run with no repairs — 19.4 KB (19,900 bytes) WebGL scene, 427.8 s (7.1 min), 19 API calls, 30 tool calls, 0 console errors, measured ChatGPT Plus weekly quota delta 9.0% → 10.0% (+1.0 percentage point).
+- DeepSeek V4.1 Flash 1214 (`deepseek/deepseek-v4.1-flash-1214`, 2026-12-14, launch day on Nous Portal, `--ignore-user-config` / zero fallback): two-pass autonomous build (Pass 1 hit the 50-turn cap at 72.9 KB after writing its own Python ASCII hue/luminance viewer because it had no vision tool; Pass 2 + Pass 2b continuation fixed a left-shoreline reflection seam, sculpted terraced Nordic massifs, tuned the golden-hour palette, and added responsive 9:16 framing). Final untouched file: 73.6 KB (75,319 bytes) raw WebGL 1, 105 model calls total (~$0.27 raw API value), 0 console errors in both 16:9 and 9:16.
 
 Made by [@DarthJML](https://x.com/DarthJML) with [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 
